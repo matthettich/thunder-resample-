@@ -1,0 +1,169 @@
+package xyz.matthettich.resample.capture
+
+import android.annotation.SuppressLint
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioPlaybackCaptureConfiguration
+import android.media.AudioRecord
+import android.media.projection.MediaProjection
+import android.os.Process
+import xyz.matthettich.resample.audio.RingBuffer
+import xyz.matthettich.resample.audio.WavWriter
+import java.io.File
+import kotlin.math.abs
+
+/**
+ * Records device playback (PLAN.md §4.5–4.7). Two threads:
+ *  - capture: AudioRecord → RingBuffer. No allocation, locks, I/O or logging in its loop.
+ *  - writer:  RingBuffer → WAV on disk, header patched every ~2 s.
+ * The UI polls the @Volatile fields; nothing calls back out of the capture loop.
+ */
+class CaptureEngine(
+    private val projection: MediaProjection,
+    private val outFile: File,
+) {
+    companion object {
+        const val SAMPLE_RATE = 48000
+        const val CHANNELS = 2
+        private const val BLOCK_FRAMES = 480 // 10 ms
+        private const val HEADER_EVERY_MS = 2000L
+    }
+
+    @Volatile var peakL = 0f
+    @Volatile var peakR = 0f
+    @Volatile var clipped = false
+    @Volatile var framesCaptured = 0L
+    @Volatile var silentFrames = 0L
+    @Volatile var overruns = 0
+    @Volatile var error: String? = null
+    var usingFloat = true
+        private set
+    var sampleRate = SAMPLE_RATE
+        private set
+
+    @Volatile private var running = false
+    private var record: AudioRecord? = null
+    private var captureThread: Thread? = null
+    private var writerThread: Thread? = null
+    // 4 s of headroom for the disk thread.
+    private val ring = RingBuffer(SAMPLE_RATE * CHANNELS * 4)
+
+    /** Throws IllegalStateException with a readable message if capture can't start. */
+    fun start() {
+        val rec = buildRecord(AudioFormat.ENCODING_PCM_FLOAT)?.also { usingFloat = true }
+            ?: buildRecord(AudioFormat.ENCODING_PCM_16BIT)?.also { usingFloat = false }
+            ?: throw IllegalStateException("Couldn't open device audio capture")
+        record = rec
+        sampleRate = rec.sampleRate
+        val writer = WavWriter(outFile, sampleRate, CHANNELS)
+        running = true
+        rec.startRecording()
+        if (rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+            running = false
+            writer.close()
+            rec.release()
+            record = null
+            throw IllegalStateException("Audio capture didn't start")
+        }
+        captureThread = Thread({ captureLoop(rec) }, "resample-capture").apply { start() }
+        writerThread = Thread({ writerLoop(writer) }, "resample-writer").apply { start() }
+    }
+
+    fun stop() {
+        if (!running && record == null) return
+        running = false
+        try { record?.stop() } catch (_: IllegalStateException) { }
+        captureThread?.join(1000)
+        writerThread?.join(3000)
+        record?.release()
+        record = null
+        captureThread = null
+        writerThread = null
+    }
+
+    @SuppressLint("MissingPermission") // RECORD_AUDIO is granted before the service starts.
+    private fun buildRecord(encoding: Int): AudioRecord? = try {
+        val config = AudioPlaybackCaptureConfiguration.Builder(projection)
+            .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+            .addMatchingUsage(AudioAttributes.USAGE_GAME)
+            .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+            .build()
+        val format = AudioFormat.Builder()
+            .setSampleRate(SAMPLE_RATE)
+            .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
+            .setEncoding(encoding)
+            .build()
+        val bytesPerFrame = CHANNELS * if (encoding == AudioFormat.ENCODING_PCM_FLOAT) 4 else 2
+        val min = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_STEREO, encoding)
+        val size = maxOf(if (min > 0) min * 4 else 0, SAMPLE_RATE / 5 * bytesPerFrame)
+        val r = AudioRecord.Builder()
+            .setAudioFormat(format)
+            .setBufferSizeInBytes(size)
+            .setAudioPlaybackCaptureConfig(config)
+            .build()
+        if (r.state == AudioRecord.STATE_INITIALIZED) r else { r.release(); null }
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun captureLoop(rec: AudioRecord) {
+        Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+        val samples = BLOCK_FRAMES * CHANNELS
+        val fbuf = FloatArray(samples)
+        val sbuf = if (usingFloat) null else ShortArray(samples)
+        while (running) {
+            val n = if (sbuf == null) {
+                rec.read(fbuf, 0, samples, AudioRecord.READ_BLOCKING)
+            } else {
+                val r = rec.read(sbuf, 0, samples, AudioRecord.READ_BLOCKING)
+                for (i in 0 until maxOf(r, 0)) fbuf[i] = sbuf[i] / 32768f
+                r
+            }
+            if (n < 0) {
+                if (running) error = "AudioRecord read error $n"
+                break
+            }
+            if (n == 0) continue
+            var pl = 0f
+            var pr = 0f
+            var i = 0
+            while (i + 1 < n) {
+                val l = abs(fbuf[i]); if (l > pl) pl = l
+                val r = abs(fbuf[i + 1]); if (r > pr) pr = r
+                i += 2
+            }
+            if (pl > peakL) peakL = pl
+            if (pr > peakR) peakR = pr
+            if (pl >= 0.999f || pr >= 0.999f) clipped = true
+            val frames = n / CHANNELS
+            silentFrames = if (pl == 0f && pr == 0f) silentFrames + frames else 0
+            if (ring.write(fbuf, 0, n) < n) overruns++
+            framesCaptured += frames
+        }
+    }
+
+    private fun writerLoop(writer: WavWriter) {
+        val buf = FloatArray(BLOCK_FRAMES * CHANNELS * 8)
+        var lastHeader = System.currentTimeMillis()
+        try {
+            while (running || ring.available() > 0) {
+                val n = ring.read(buf, 0, buf.size)
+                if (n > 0) {
+                    writer.write(buf, 0, n)
+                } else {
+                    Thread.sleep(5)
+                }
+                val now = System.currentTimeMillis()
+                if (now - lastHeader >= HEADER_EVERY_MS) {
+                    writer.updateHeader()
+                    lastHeader = now
+                }
+            }
+        } catch (e: Exception) {
+            error = "Writing failed: ${e.message}"
+            running = false
+        } finally {
+            try { writer.close() } catch (_: Exception) { }
+        }
+    }
+}

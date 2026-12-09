@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pink record dot with a green waveform through it, on IDM paper. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FF2D8A"
+        android:strokeColor="#141414" android:strokeWidth="2"
+        android:pathData="M54,30a24,24 0,1 1,0 48a24,24 0,1 1,0 -48z" />
+    <path android:strokeColor="#1F9E5A" android:strokeWidth="4"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M30,54 L38,54 L42,44 L48,66 L54,38 L60,70 L66,46 L70,58 L74,54 L80,54" />
+</vector>

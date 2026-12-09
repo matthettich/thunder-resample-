@@ -5,7 +5,7 @@
 - Repo: `matthettich/thunder-resample-` 
 - Package: `xyz.matthettich.resample`
 - Target device: Galaxy Z Fold 8 (folded + unfolded layouts), should run on any Android 10+ phone
-- Owner: Matt. Lead/reviewer: Claude. Builder: a lower-cost agent (Freebuff / Kilo Code) working from this file and `AGENTS.md`.
+- Owner: Matt. Lead/reviewer: Claude (built M0–M1). Builder for M2–M5: Kilo Code, working from this file and `AGENTS.md`.
 
 ---
 
@@ -100,8 +100,8 @@ Each milestone gets its own branch and PR into `main`. CI must pass. Every PR at
 
 | # | Milestone | Who | Exit criteria |
 |---|---|---|---|
-| M0 | Scaffold + CI | agent | Empty Compose app builds. Actions: build + unit tests on PR (APK artifact). On push to `main`, upload `thunder-resample-debug.apk` to a rolling release tagged `test-build`. Committed debug keystore. |
-| M1 | **Capture proof** | agent → **CHECKPOINT** | Record/Stop writes a playable 48 k stereo WAV of a synth app's audio. Meter moves. Stopping via the status-bar chip closes the file cleanly. Unit tests for WavWriter and RingBuffer. **Stop here.** Matt tests the APK, and Claude reviews before M2. |
+| M0 | Scaffold + CI | **Claude** ✅ | Empty Compose app builds. Actions: build + unit tests on PR (APK artifact). On push to `main`, upload `thunder-resample-debug.apk` to a rolling release tagged `test-build`. Committed debug keystore. |
+| M1 | **Capture proof** | **Claude** ✅ → **CHECKPOINT** | Record/Stop writes a playable 48 k stereo WAV of a synth app's audio. Meter moves. Stopping via the status-bar chip closes the file cleanly. Unit tests for WavWriter and RingBuffer. **Stop here.** Matt tests the APK, and Claude reviews before M2. |
 | M2 | Recorder UX | agent | Retro buffer GRAB, threshold trigger with auto-stop, notification actions, takes list, silence hint (R1). |
 | M3 | Editor + chop | agent | Waveform/zoom, trim + zero-crossing, fades, normalize, DC, reverse, loop preview, auto-chop (silence + transient), optional pitch naming. JVM unit tests for every DSP function. |
 | M4 | Export | agent | SAF folder (remembered), 16/24/32f, mono sum, naming pattern, batch export, share. Round-trip test: export, read back, compare samples. |

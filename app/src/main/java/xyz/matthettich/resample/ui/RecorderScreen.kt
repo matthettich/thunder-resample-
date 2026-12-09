@@ -1,0 +1,164 @@
+package xyz.matthettich.resample.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import xyz.matthettich.resample.capture.CaptureState
+import xyz.matthettich.resample.capture.CaptureStatus
+import java.io.File
+
+data class TakeItem(val file: File, val durationMs: Long)
+
+@Composable
+fun RecorderScreen(
+    state: CaptureState,
+    takes: List<TakeItem>,
+    playing: File?,
+    onRecord: () -> Unit,
+    onStop: () -> Unit,
+    onPlay: (File) -> Unit,
+    onShare: (File) -> Unit,
+    onDelete: (File) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val recording = state.status == CaptureStatus.RECORDING
+    Column(
+        modifier
+            .fillMaxSize()
+            .background(Skin.paper)
+            .padding(16.dp),
+    ) {
+        Text(
+            buildAnnotatedString {
+                append("THUNDER")
+                withStyle(SpanStyle(color = Skin.pink)) { append("+") }
+                append(" RESAMPLE")
+            },
+            style = MaterialTheme.typography.titleLarge,
+        )
+        Spacer(Modifier.height(16.dp))
+
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(Skin.panel)
+                .border(1.dp, Skin.ink)
+                .padding(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(formatTime(state.elapsedMs), style = MaterialTheme.typography.displaySmall)
+                Spacer(Modifier.weight(1f))
+                Text(
+                    when (state.status) {
+                        CaptureStatus.IDLE -> "READY"
+                        CaptureStatus.STARTING -> "STARTING"
+                        CaptureStatus.RECORDING -> "● REC"
+                        CaptureStatus.ERROR -> "ERROR"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (recording) Skin.pink else Skin.ink2,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            StereoMeter(state.meterL, state.meterR, state.clipped, Modifier.fillMaxWidth())
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SkinButton(
+                    "Rec",
+                    Modifier.weight(1f),
+                    fill = if (recording) Skin.pink else Skin.panel,
+                    enabled = state.status == CaptureStatus.IDLE || state.status == CaptureStatus.ERROR,
+                    onClick = onRecord,
+                )
+                SkinButton(
+                    "Stop",
+                    Modifier.weight(1f),
+                    fill = Skin.green,
+                    textColor = Skin.on,
+                    enabled = recording,
+                    onClick = onStop,
+                )
+            }
+            if (recording && state.silentMs > 3000) {
+                Hint("Silence so far. Play something — if a synth app stays silent it may block capture, or try its non-exclusive / compatibility audio mode.")
+            }
+            if (state.overruns > 0) Hint("Disk fell behind ${state.overruns}×; some audio was dropped.")
+            if (!state.usingFloat && recording) Hint("Device gave 16-bit capture (float unavailable).")
+            state.message?.let { Hint(it) }
+        }
+
+        Spacer(Modifier.height(20.dp))
+        SectionLabel("Takes")
+        if (takes.isEmpty()) {
+            Text("Nothing yet. Hit REC, then play a synth app.", style = MaterialTheme.typography.bodySmall)
+        }
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(takes, key = { it.file.name }) { t ->
+                TakeRow(t, t.file == playing, onPlay, onShare, onDelete)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TakeRow(
+    t: TakeItem,
+    isPlaying: Boolean,
+    onPlay: (File) -> Unit,
+    onShare: (File) -> Unit,
+    onDelete: (File) -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(Skin.panel)
+            .border(1.dp, Skin.ink)
+            .padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(t.file.nameWithoutExtension, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+            Text(formatTime(t.durationMs), style = MaterialTheme.typography.bodySmall)
+        }
+        SkinButton(
+            if (isPlaying) "■" else "▶",
+            fill = if (isPlaying) Skin.pink else Skin.panel,
+            onClick = { onPlay(t.file) },
+        )
+        SkinButton("Share", onClick = { onShare(t.file) })
+        SkinButton("Del", onClick = { onDelete(t.file) })
+    }
+}
+
+@Composable
+private fun Hint(text: String) {
+    Box(Modifier.padding(top = 10.dp)) {
+        Text(text, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+private fun formatTime(ms: Long): String {
+    val s = ms / 1000
+    return "%02d:%02d.%d".format(s / 60, s % 60, (ms % 1000) / 100)
+}
+
