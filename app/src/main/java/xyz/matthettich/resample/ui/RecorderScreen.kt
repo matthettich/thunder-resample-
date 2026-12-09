@@ -12,8 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,6 +25,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import xyz.matthettich.resample.audio.Levels
 import xyz.matthettich.resample.audio.Waveform
+import xyz.matthettich.resample.capture.CaptureOptions
 import xyz.matthettich.resample.capture.CaptureState
 import xyz.matthettich.resample.capture.CaptureStatus
 import java.io.File
@@ -46,6 +47,8 @@ fun RecorderScreen(
     onPlay: (File) -> Unit,
     onShare: (File) -> Unit,
     onDelete: (File) -> Unit,
+    options: CaptureOptions,
+    onOptions: (CaptureOptions) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val recording = state.status == CaptureStatus.RECORDING
@@ -53,6 +56,7 @@ fun RecorderScreen(
         modifier
             .fillMaxSize()
             .background(Skin.paper)
+            .verticalScroll(rememberScrollState())
             .padding(16.dp),
     ) {
         Text(
@@ -106,6 +110,25 @@ fun RecorderScreen(
                     onClick = onStop,
                 )
             }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val idle = !recording && state.status != CaptureStatus.STARTING
+                SkinButton(
+                    "16-bit",
+                    Modifier.weight(1f),
+                    fill = if (options.force16Bit) Skin.green else Skin.panel,
+                    textColor = if (options.force16Bit) Skin.on else Skin.ink,
+                    enabled = idle,
+                ) { onOptions(options.copy(force16Bit = !options.force16Bit)) }
+                SkinButton(
+                    "Mirror",
+                    Modifier.weight(1f),
+                    fill = if (options.mirrorDisplay) Skin.green else Skin.panel,
+                    textColor = if (options.mirrorDisplay) Skin.on else Skin.ink,
+                    enabled = idle,
+                ) { onOptions(options.copy(mirrorDisplay = !options.mirrorDisplay)) }
+            }
+            if (recording) Hint(state.formatInfo)
             if (recording && state.silentMs > 3000) {
                 Hint("Silence so far. Play something — if a synth app stays silent it may block capture, or try its non-exclusive / compatibility audio mode.")
             }
@@ -126,15 +149,21 @@ fun RecorderScreen(
                 )
             }
             playerError?.let { Hint(it) }
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SkinButton(if (playing == selected) "■ Stop" else "▶ Play", Modifier.weight(1f)) { onPlay(selected) }
+                SkinButton("Share", Modifier.weight(1f)) { onShare(selected) }
+                SkinButton("Delete", Modifier.weight(1f)) { onDelete(selected) }
+            }
         }
 
         Spacer(Modifier.height(20.dp))
         SectionLabel("Takes")
+        if (takes.isNotEmpty()) Text("${takes.size} take(s) · tap one to view", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 6.dp))
         if (takes.isEmpty()) {
             Text("Nothing yet. Hit REC, then play a synth app.", style = MaterialTheme.typography.bodySmall)
         }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(takes, key = { it.file.name }) { t ->
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            takes.forEach { t ->
                 TakeRow(t, t.file == playing, t.file == selected, onSelect, onPlay, onShare, onDelete)
             }
         }

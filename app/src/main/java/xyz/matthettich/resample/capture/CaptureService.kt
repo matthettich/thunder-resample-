@@ -8,6 +8,10 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Handler
@@ -38,6 +42,8 @@ class CaptureService : Service() {
         private const val ACTION_STOP = "xyz.matthettich.resample.STOP"
         private const val EXTRA_RESULT_CODE = "resultCode"
         private const val EXTRA_DATA = "data"
+        private const val EXTRA_16BIT = "force16"
+        private const val EXTRA_MIRROR = "mirror"
         private const val CHANNEL_ID = "capture"
         private const val NOTIFICATION_ID = 1
         private const val POLL_MS = 50L
@@ -48,12 +54,14 @@ class CaptureService : Service() {
         fun takesDir(context: Context): File = File(context.filesDir, "takes").apply { mkdirs() }
 
         /** [data] is the single-use consent Intent; never keep or reuse it. */
-        fun start(context: Context, resultCode: Int, data: Intent) {
+        fun start(context: Context, resultCode: Int, data: Intent, options: CaptureOptions) {
             _state.value = _state.value.copy(status = CaptureStatus.STARTING, message = null)
             val i = Intent(context, CaptureService::class.java)
                 .setAction(ACTION_START)
                 .putExtra(EXTRA_RESULT_CODE, resultCode)
                 .putExtra(EXTRA_DATA, data)
+                .putExtra(EXTRA_16BIT, options.force16Bit)
+                .putExtra(EXTRA_MIRROR, options.mirrorDisplay)
             ContextCompat.startForegroundService(context, i)
         }
 
@@ -69,6 +77,8 @@ class CaptureService : Service() {
     private var projection: MediaProjection? = null
     private var engine: CaptureEngine? = null
     private var takeFile: File? = null
+    private var mirror: VirtualDisplay? = null
+    private var mirrorReader: ImageReader? = null
     private var startedAt = 0L
     private val handler = Handler(Looper.getMainLooper())
 
@@ -136,9 +146,20 @@ class CaptureService : Service() {
                 ?: throw IllegalStateException("Capture permission was refused")
             p.registerCallback(projectionCallback, handler)
             projection = p
+            val useMirror = intent.getBooleanExtra(EXTRA_MIRROR, false)
+            if (useMirror) {
+                // 2×2 and never read: it exists only so the projection is "in use" (Android 14
+                // allows one createVirtualDisplay per projection; this is the one).
+                val reader = ImageReader.newInstance(2, 2, PixelFormat.RGBA_8888, 2)
+                mirrorReader = reader
+                mirror = p.createVirtualDisplay(
+                    "resample-mirror", 2, 2, resources.displayMetrics.densityDpi,
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.surface, null, handler,
+                )
+            }
             val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val file = File(takesDir(this), "take_$stamp.wav")
-            val e = CaptureEngine(p, file)
+            val e = CaptureEngine(p, file, intent.getBooleanExtra(EXTRA_16BIT, false))
             e.start()
             engine = e
             takeFile = file
@@ -146,6 +167,8 @@ class CaptureService : Service() {
             _state.value = CaptureState(
                 status = CaptureStatus.RECORDING,
                 usingFloat = e.usingFloat,
+                formatInfo = (if (e.usingFloat) "float" else "16-bit") + " · ${e.sampleRate} Hz · mirror " +
+                    (if (useMirror) "on" else "off"),
                 lastTake = _state.value.lastTake,
             )
             handler.post(poller)
@@ -177,6 +200,10 @@ class CaptureService : Service() {
         engine?.stop()
         engine = null
         takeFile = null
+        mirror?.release()
+        mirror = null
+        mirrorReader?.close()
+        mirrorReader = null
         projection?.let {
             it.unregisterCallback(projectionCallback)
             it.stop()

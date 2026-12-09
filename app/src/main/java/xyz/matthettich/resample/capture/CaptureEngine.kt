@@ -21,6 +21,7 @@ import kotlin.math.abs
 class CaptureEngine(
     private val projection: MediaProjection,
     private val outFile: File,
+    private val force16Bit: Boolean = false,
 ) {
     companion object {
         const val SAMPLE_RATE = 48000
@@ -50,7 +51,7 @@ class CaptureEngine(
 
     /** Throws IllegalStateException with a readable message if capture can't start. */
     fun start() {
-        val rec = buildRecord(AudioFormat.ENCODING_PCM_FLOAT)?.also { usingFloat = true }
+        val rec = (if (force16Bit) null else buildRecord(AudioFormat.ENCODING_PCM_FLOAT))?.also { usingFloat = true }
             ?: buildRecord(AudioFormat.ENCODING_PCM_16BIT)?.also { usingFloat = false }
             ?: throw IllegalStateException("Couldn't open device audio capture")
         record = rec

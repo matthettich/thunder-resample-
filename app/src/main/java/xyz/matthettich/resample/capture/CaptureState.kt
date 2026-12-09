@@ -15,6 +15,16 @@ data class CaptureState(
     val silentMs: Long = 0,
     val overruns: Int = 0,
     val usingFloat: Boolean = true,
+    /** e.g. "float · 48000 Hz · mirror on", shown while recording so tests can be compared. */
+    val formatInfo: String = "",
     val lastTake: File? = null,
     val message: String? = null,
+)
+
+/** Capture switches for finding what works on a given phone (both off = PLAN.md defaults). */
+data class CaptureOptions(
+    /** Skip float capture; some devices hand back silence for PCM_FLOAT playback capture. */
+    val force16Bit: Boolean = false,
+    /** Keep a tiny mirrored virtual display alive; some devices only feed capture audio with one. */
+    val mirrorDisplay: Boolean = false,
 )
