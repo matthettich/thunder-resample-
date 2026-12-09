@@ -16,6 +16,13 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import xyz.matthettich.resample.audio.Waveform
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -37,6 +44,11 @@ class MainActivity : ComponentActivity() {
     private val player = Player()
     private var takes by mutableStateOf(emptyList<TakeItem>())
     private var playing by mutableStateOf<File?>(null)
+    private var selected by mutableStateOf<File?>(null)
+    private var selectedWave by mutableStateOf<Waveform?>(null)
+    private var playProgress by mutableFloatStateOf(0f)
+    private var playerError by mutableStateOf<String?>(null)
+    private var lastSeenTake: File? = null
 
     // Step 2: consent result → foreground service (PLAN.md §4.3).
     private val projectionLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -65,12 +77,31 @@ class MainActivity : ComponentActivity() {
             ResampleTheme {
                 val state by CaptureService.state.collectAsStateWithLifecycle()
                 LaunchedEffect(state.status, state.lastTake) {
-                    if (state.status != CaptureStatus.RECORDING) refreshTakes()
+                    if (state.status != CaptureStatus.RECORDING) {
+                        refreshTakes()
+                        // Show the waveform of a take as soon as it's recorded.
+                        val newest = state.lastTake
+                        if (newest != null && newest != lastSeenTake && newest.exists()) {
+                            lastSeenTake = newest
+                            select(newest)
+                        }
+                    }
+                }
+                LaunchedEffect(playing) {
+                    while (playing != null) {
+                        playProgress = player.progress()
+                        delay(30)
+                    }
                 }
                 RecorderScreen(
                     state = state,
                     takes = takes,
                     playing = playing,
+                    selected = selected,
+                    selectedWave = selectedWave,
+                    playProgress = if (playing != null && playing == selected) playProgress else null,
+                    playerError = playerError,
+                    onSelect = ::select,
                     onRecord = ::startCapture,
                     onStop = { CaptureService.stop(this) },
                     onPlay = ::togglePlay,
@@ -111,14 +142,36 @@ class MainActivity : ComponentActivity() {
             .map { f -> TakeItem(f, runCatching { WavReader.info(f).durationMs }.getOrDefault(0L)) }
     }
 
+    private fun select(f: File) {
+        if (selected == f && selectedWave != null) return
+        selected = f
+        selectedWave = null
+        lifecycleScope.launch {
+            val w = withContext(Dispatchers.Default) {
+                runCatching {
+                    val (info, data) = WavReader.readAll(f)
+                    Waveform.of(data, info.channels, 600)
+                }.getOrNull()
+            }
+            if (selected == f) selectedWave = w
+        }
+    }
+
     private fun togglePlay(f: File) {
         if (playing == f) {
             player.stop()
             playing = null
             return
         }
+        select(f)
+        playerError = null
         playing = f
-        player.play(f) { runOnUiThread { if (playing == f) playing = null } }
+        player.play(f) { err ->
+            runOnUiThread {
+                if (playing == f) playing = null
+                if (err != null) playerError = err
+            }
+        }
     }
 
     private fun share(f: File) {
@@ -136,6 +189,10 @@ class MainActivity : ComponentActivity() {
             playing = null
         }
         f.delete()
+        if (selected == f) {
+            selected = null
+            selectedWave = null
+        }
         refreshTakes()
     }
 

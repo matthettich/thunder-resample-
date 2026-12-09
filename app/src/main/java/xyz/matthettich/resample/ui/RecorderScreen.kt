@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -22,6 +23,8 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import xyz.matthettich.resample.audio.Levels
+import xyz.matthettich.resample.audio.Waveform
 import xyz.matthettich.resample.capture.CaptureState
 import xyz.matthettich.resample.capture.CaptureStatus
 import java.io.File
@@ -33,6 +36,11 @@ fun RecorderScreen(
     state: CaptureState,
     takes: List<TakeItem>,
     playing: File?,
+    selected: File?,
+    selectedWave: Waveform?,
+    playProgress: Float?,
+    playerError: String?,
+    onSelect: (File) -> Unit,
     onRecord: () -> Unit,
     onStop: () -> Unit,
     onPlay: (File) -> Unit,
@@ -106,6 +114,20 @@ fun RecorderScreen(
             state.message?.let { Hint(it) }
         }
 
+        if (selected != null) {
+            Spacer(Modifier.height(16.dp))
+            SectionLabel(selected.nameWithoutExtension)
+            WaveformView(selectedWave, playProgress)
+            val w = selectedWave
+            if (w != null) {
+                Hint(
+                    if (w.isSilent) "SILENT — nothing was captured in this take."
+                    else "PEAK %.1f dBFS".format(Levels.toDb(w.peak))
+                )
+            }
+            playerError?.let { Hint(it) }
+        }
+
         Spacer(Modifier.height(20.dp))
         SectionLabel("Takes")
         if (takes.isEmpty()) {
@@ -113,7 +135,7 @@ fun RecorderScreen(
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(takes, key = { it.file.name }) { t ->
-                TakeRow(t, t.file == playing, onPlay, onShare, onDelete)
+                TakeRow(t, t.file == playing, t.file == selected, onSelect, onPlay, onShare, onDelete)
             }
         }
     }
@@ -123,6 +145,8 @@ fun RecorderScreen(
 private fun TakeRow(
     t: TakeItem,
     isPlaying: Boolean,
+    isSelected: Boolean,
+    onSelect: (File) -> Unit,
     onPlay: (File) -> Unit,
     onShare: (File) -> Unit,
     onDelete: (File) -> Unit,
@@ -130,8 +154,9 @@ private fun TakeRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .background(Skin.panel)
-            .border(1.dp, Skin.ink)
+            .background(if (isSelected) Skin.panel2 else Skin.panel)
+            .border(if (isSelected) 2.dp else 1.dp, Skin.ink)
+            .clickable { onSelect(t.file) }
             .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
