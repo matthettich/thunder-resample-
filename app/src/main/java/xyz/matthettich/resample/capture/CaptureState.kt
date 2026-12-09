@@ -17,6 +17,8 @@ data class CaptureState(
     val usingFloat: Boolean = true,
     /** e.g. "float · 48000 Hz · mirror on", shown while recording so tests can be compared. */
     val formatInfo: String = "",
+    /** Live diagnostics: AudioRecord reads so far and loudest sample (dBFS). */
+    val debugInfo: String = "",
     val lastTake: File? = null,
     val message: String? = null,
 )

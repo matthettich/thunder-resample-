@@ -22,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import xyz.matthettich.resample.audio.TestTone
 import xyz.matthettich.resample.audio.Waveform
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -114,6 +115,7 @@ class MainActivity : ComponentActivity() {
                     onShare = ::share,
                     onDelete = ::delete,
                     options = options,
+                    onTone = { TestTone.play() },
                     onOptions = { o ->
                         options = o
                         prefs.edit().putBoolean("force16", o.force16Bit).putBoolean("mirror", o.mirrorDisplay).apply()

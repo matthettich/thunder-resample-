@@ -97,9 +97,9 @@ class Player {
         val t = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
-                    // The manifest sets allowAudioPlaybackCapture=false, so previews
-                    // never end up inside a new take.
                     .setUsage(AudioAttributes.USAGE_MEDIA)
+                    // Previews never end up inside a new take.
+                    .setAllowedCapturePolicy(AudioAttributes.ALLOW_CAPTURE_BY_NONE)
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build()
             )

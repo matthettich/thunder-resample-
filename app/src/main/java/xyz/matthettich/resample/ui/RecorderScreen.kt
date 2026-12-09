@@ -49,6 +49,7 @@ fun RecorderScreen(
     onDelete: (File) -> Unit,
     options: CaptureOptions,
     onOptions: (CaptureOptions) -> Unit,
+    onTone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val recording = state.status == CaptureStatus.RECORDING
@@ -128,7 +129,12 @@ fun RecorderScreen(
                     enabled = idle,
                 ) { onOptions(options.copy(mirrorDisplay = !options.mirrorDisplay)) }
             }
-            if (recording) Hint(state.formatInfo)
+            Spacer(Modifier.height(8.dp))
+            SkinButton("Tone (self-test)", Modifier.fillMaxWidth(), onClick = onTone)
+            if (recording) {
+                Hint(state.formatInfo)
+                Hint(state.debugInfo)
+            }
             if (recording && state.silentMs > 3000) {
                 Hint("Silence so far. Play something — if a synth app stays silent it may block capture, or try its non-exclusive / compatibility audio mode.")
             }

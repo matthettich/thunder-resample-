@@ -33,6 +33,9 @@ class CaptureEngine(
     @Volatile var peakL = 0f
     @Volatile var peakR = 0f
     @Volatile var clipped = false
+    /** Loudest sample since start: tells "no data at all" apart from "data, but silent". */
+    @Volatile var maxPeak = 0f
+    @Volatile var reads = 0L
     @Volatile var framesCaptured = 0L
     @Volatile var silentFrames = 0L
     @Volatile var overruns = 0
@@ -133,6 +136,9 @@ class CaptureEngine(
                 val r = abs(fbuf[i + 1]); if (r > pr) pr = r
                 i += 2
             }
+            reads++
+            val m = if (pl > pr) pl else pr
+            if (m > maxPeak) maxPeak = m
             if (pl > peakL) peakL = pl
             if (pr > peakR) peakR = pr
             if (pl >= 0.999f || pr >= 0.999f) clipped = true

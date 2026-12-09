@@ -108,6 +108,8 @@ class CaptureService : Service() {
                 elapsedMs = e.framesCaptured * 1000 / e.sampleRate,
                 silentMs = e.silentFrames * 1000 / e.sampleRate,
                 overruns = e.overruns,
+                debugInfo = "reads ${e.reads} · frames ${e.framesCaptured} · max " +
+                    (if (e.maxPeak == 0f) "SILENT" else "%.1f dB".format(Levels.toDb(e.maxPeak))),
             )
             handler.postDelayed(this, POLL_MS)
         }
