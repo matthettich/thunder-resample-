@@ -15,6 +15,8 @@ class Player {
     @Volatile private var playing = false
     @Volatile private var track: AudioTrack? = null
     @Volatile private var totalFrames = 0L
+    // The head keeps counting across loops, so a looping track must wrap it by the length.
+    @Volatile private var looping = false
 
     val isPlaying: Boolean get() = playing
 
@@ -24,7 +26,9 @@ class Player {
         val total = totalFrames
         if (total <= 0) return 0f
         return try {
-            ((t.playbackHeadPosition.toLong() and 0xFFFFFFFFL).toFloat() / total).coerceIn(0f, 1f)
+            var head = t.playbackHeadPosition.toLong() and 0xFFFFFFFFL
+            if (looping) head %= total
+            (head.toFloat() / total).coerceIn(0f, 1f)
         } catch (_: IllegalStateException) {
             0f
         }
@@ -55,7 +59,6 @@ class Player {
     fun playSamples(samples: FloatArray, channels: Int, sampleRate: Int, repeat: Boolean, onDone: (String?) -> Unit) {
         stop()
         playing = true
-        totalFrames = if (channels > 0) (samples.size / channels).toLong() else 0
         thread = Thread({
             var error: String? = null
             try {
@@ -76,6 +79,9 @@ class Player {
     }
 
     private fun stream(data: FloatArray, channels: Int, sampleRate: Int, repeat: Boolean): String? {
+        // Set before the track is published, so progress() never pairs a track with stale length.
+        totalFrames = if (channels > 0) (data.size / channels).toLong() else 0L
+        looping = repeat
         val mask = if (channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
         var t = build(sampleRate, mask, AudioFormat.ENCODING_PCM_FLOAT)
         val floatTrack = t != null

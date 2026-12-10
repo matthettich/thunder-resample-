@@ -177,12 +177,13 @@ fun EditorScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val step = sampleRate / 100              // 10 ms
             SkinButton("−10 ms", Modifier.weight(1f)) {
+                // Earlier for both handles; IN and OUT stay ordered and inside the take.
                 if (activeHandle == 0) onSelection(maxOf(0, selIn - step), selOut)
-                else onSelection(selIn, minOf(frames, selOut + step))
+                else onSelection(selIn, maxOf(selIn, selOut - step))
             }
             SkinButton("+10 ms", Modifier.weight(1f)) {
                 if (activeHandle == 0) onSelection(minOf(selOut, selIn + step), selOut)
-                else onSelection(selIn, maxOf(selIn, selOut - step))
+                else onSelection(selIn, minOf(frames, selOut + step))
             }
             SkinButton("FIT", Modifier.weight(1f)) {
                 onZoom(1f)

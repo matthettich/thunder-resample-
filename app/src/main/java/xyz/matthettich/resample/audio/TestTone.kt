@@ -19,32 +19,36 @@ object TestTone {
                 val env = minOf(1f, i / 480f, (rate * 2 - i) / 480f) // 10 ms fades, no clicks
                 0.25f * env * sin(2.0 * PI * 440.0 * i / rate).toFloat()
             }
-            val track = AudioTrack.Builder()
-                .setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                        .setAllowedCapturePolicy(AudioAttributes.ALLOW_CAPTURE_BY_ALL)
-                        .build()
-                )
-                .setAudioFormat(
-                    AudioFormat.Builder()
-                        .setSampleRate(rate)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                        .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
-                        .build()
-                )
-                .setBufferSizeInBytes(data.size * 4)
-                .setTransferMode(AudioTrack.MODE_STATIC)
-                .build()
+            // Built inside the try: the builder throws on some devices, and this runs on a
+            // plain thread where an escaped exception would take the whole app down.
+            var track: AudioTrack? = null
             try {
+                track = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .setAllowedCapturePolicy(AudioAttributes.ALLOW_CAPTURE_BY_ALL)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setSampleRate(rate)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(data.size * 4)
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .build()
                 track.write(data, 0, data.size, AudioTrack.WRITE_BLOCKING)
                 track.play()
                 Thread.sleep(2200)
                 track.stop()
             } catch (_: Exception) {
+                // Best effort: a missing test tone is not worth reporting.
             } finally {
-                track.release()
+                track?.release()
             }
         }, "resample-tone").start()
     }

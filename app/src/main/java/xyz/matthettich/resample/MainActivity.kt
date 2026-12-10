@@ -605,7 +605,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun writeChops() {
-        val d = editData ?: return
+        // Snapshot on the main thread: edits mutate the live array in place.
+        val d = editData?.copyOf() ?: return
         val info = editInfo ?: return
         val kept = chop.filterIndexed { i, _ -> chopKeep.getOrElse(i) { true } }
         if (kept.isEmpty()) return
@@ -614,9 +615,13 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             val files = withContext(Dispatchers.IO) {
                 runCatching {
-                    Segmenter.write(d, info.channels, info.sampleRate, kept, CaptureService.takesDir(this@MainActivity)) { i ->
-                        "${base}_${"%02d".format(i + 1)}.wav"
-                    }
+                    val dir = CaptureService.takesDir(this@MainActivity)
+                    // Resolve the set against existing takes so a second chop never overwrites the first.
+                    val names = WavExport.uniqueSet(
+                        kept.indices.map { i -> "${base}_${"%02d".format(i + 1)}.wav" },
+                        dir.list()?.toSet().orEmpty(),
+                    )
+                    Segmenter.write(d, info.channels, info.sampleRate, kept, dir) { i -> names[i] }
                 }.getOrNull()
             }
             if (files == null) {
@@ -672,7 +677,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun saveEdit() {
-        val d = editData ?: return
+        // Snapshot on the main thread so a concurrent edit can't land half-written.
+        val d = editData?.copyOf() ?: return
         val info = editInfo ?: return
         val f = editFile ?: return
         editStatus = "Saving…"
@@ -704,7 +710,8 @@ class MainActivity : ComponentActivity() {
     private fun exportTree(): Uri? = settings.exportTreeUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
 
     private fun exportTake() {
-        val d = editData ?: return
+        // Snapshot on the main thread so a concurrent edit can't land half-written.
+        val d = editData?.copyOf() ?: return
         val info = editInfo ?: return
         val tree = exportTree()
         if (tree == null) {
@@ -728,7 +735,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun exportChops() {
-        val d = editData ?: return
+        // Snapshot on the main thread so a concurrent edit can't land half-written.
+        val d = editData?.copyOf() ?: return
         val info = editInfo ?: return
         val tree = exportTree()
         if (tree == null) {

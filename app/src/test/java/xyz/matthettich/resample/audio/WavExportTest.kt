@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.util.Date
+import java.util.Calendar
 
 class WavExportTest {
     @get:Rule
@@ -136,8 +136,10 @@ class WavExportTest {
 
     @Test
     fun dateStampIsStableForATime() {
-        val stamp = WavExport.dateStamp(Date(0))
-        assertEquals(15, stamp.length)
-        assertTrue(stamp.startsWith("1970"))
+        // Built in the default zone, the same zone dateStamp formats in, so it holds on any machine.
+        val cal = Calendar.getInstance()
+        cal.clear()
+        cal.set(2026, Calendar.MARCH, 4, 5, 6, 7)
+        assertEquals("20260304_050607", WavExport.dateStamp(cal.time))
     }
 }

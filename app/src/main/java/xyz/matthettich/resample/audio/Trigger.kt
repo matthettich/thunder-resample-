@@ -50,6 +50,7 @@ class Trigger(
 
     private var open = false
     private var start = 0L
+    private var firstLoud = 0L
     private var lastLoud = 0L
 
     /**
@@ -65,6 +66,7 @@ class Trigger(
                 open = true
                 active = true
                 start = if (before > preRollFrames) before - preRollFrames else 0L
+                firstLoud = before
                 lastLoud = framesSeen
             }
             return
@@ -90,8 +92,9 @@ class Trigger(
     private fun closeAt(loudEnd: Long) {
         open = false
         active = false
-        // Measure the hit without the tail, or a 10 ms click would pass the minimum.
-        if (loudEnd - start >= minFrames && count < MAX_SEGMENTS) {
+        // Measure only the loud part. The pre-roll and the tail are both longer than the
+        // minimum, so counting either one would let every click through.
+        if (loudEnd - firstLoud >= minFrames && count < MAX_SEGMENTS) {
             starts[count] = start
             // The tail can run past the captured audio; splitting clamps it to the file.
             ends[count] = loudEnd + tailFrames

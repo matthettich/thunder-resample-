@@ -86,6 +86,25 @@ class TriggerTest {
     }
 
     @Test
+    fun clickAfterSilenceIsDropped() {
+        val t = trigger()
+        t.feed(50, 0f) // 500 frames, so the 100-frame pre-roll is fully available
+        t.feed(1, 0.9f) // 10 ms click
+        t.feed(200, 0f)
+        // The pre-roll must not count toward the minimum length.
+        assertEquals(0, t.count)
+    }
+
+    @Test
+    fun shortHitAfterSilenceIsKept() {
+        val t = trigger()
+        t.feed(50, 0f)
+        t.feed(3, 0.9f) // 30 ms, just over the 20 ms minimum
+        t.feed(200, 0f)
+        assertEquals(1, t.count)
+    }
+
+    @Test
     fun closeKeepsAnOpenHit() {
         val t = trigger()
         t.feed(5, 0.5f)

@@ -33,7 +33,8 @@ class RetroBufferTest {
 
     @Test
     fun wrapsAndKeepsOrder() {
-        val rb = RetroBuffer(4, 1)
+        // guardFrames = 0 so the store is exactly the window and really wraps.
+        val rb = RetroBuffer(4, 1, guardFrames = 0)
         rb.write(floatArrayOf(1f, 2f, 3f), 0, 3)
         rb.write(floatArrayOf(4f, 5f, 6f), 0, 3)
         assertEquals(4, rb.availableFrames())
@@ -44,7 +45,8 @@ class RetroBufferTest {
 
     @Test
     fun blockBiggerThanWindowKeepsTail() {
-        val rb = RetroBuffer(4, 1)
+        // Without guardFrames = 0 the store is larger than the block and the drop path never runs.
+        val rb = RetroBuffer(4, 1, guardFrames = 0)
         rb.write(floatArrayOf(1f, 2f, 3f, 4f, 5f, 6f, 7f), 0, 7)
         val out = FloatArray(4)
         assertEquals(4, rb.copyLast(4, out))
@@ -63,7 +65,7 @@ class RetroBufferTest {
 
     @Test
     fun grabsAcrossABlockBoundary() {
-        val rb = RetroBuffer(6, 1)
+        val rb = RetroBuffer(6, 1, guardFrames = 0)
         rb.write(floatArrayOf(1f, 2f, 3f, 4f), 0, 4)
         rb.write(floatArrayOf(5f, 6f, 7f, 8f), 0, 4)
         val out = FloatArray(6)
@@ -86,5 +88,41 @@ class RetroBufferTest {
         val rb = RetroBuffer(8, 2)
         rb.write(floatArrayOf(1f, 2f, 3f), 0, 3) // 1.5 frames: only the full frame counts
         assertEquals(1, rb.availableFrames())
+    }
+
+    @Test
+    fun fullWindowGrabIsNotOverwrittenByTheNextBlock() {
+        val rb = RetroBuffer(100, 1, guardFrames = 10)
+        for (v in 0 until 250) rb.write(FloatArray(1) { v.toFloat() }, 0, 1)
+        val first = FloatArray(100)
+        assertEquals(100, rb.copyLast(100, first))
+        assertArrayEquals(FloatArray(100) { 150f + it }, first, 0f)
+
+        // The writer moves on by less than the guard, so the grabbed region stays intact.
+        for (v in 250 until 260) rb.write(FloatArray(1) { v.toFloat() }, 0, 1)
+        assertArrayEquals(FloatArray(100) { 150f + it }, first, 0f)
+
+        val second = FloatArray(100)
+        assertEquals(100, rb.copyLast(100, second))
+        assertArrayEquals(FloatArray(100) { 160f + it }, second, 0f)
+    }
+
+    @Test
+    fun withoutGuardBehavesAsPlainLastNBuffer() {
+        val window = 5
+        val rb = RetroBuffer(window, 1, guardFrames = 0)
+        val history = ArrayList<Float>()
+        var next = 0f
+        // Mixed block sizes, including blocks that are bigger than the window.
+        for (block in listOf(1, 3, 7, 2, 5, 9, 1, 4, 6)) {
+            val samples = FloatArray(block) { next + it }
+            rb.write(samples, 0, block)
+            history.addAll(samples.toList())
+            next += block
+            val expected = history.takeLast(window).toFloatArray()
+            val out = FloatArray(window)
+            assertEquals(expected.size, rb.copyLast(window, out))
+            assertArrayEquals(expected, out.copyOf(expected.size), 0f)
+        }
     }
 }
