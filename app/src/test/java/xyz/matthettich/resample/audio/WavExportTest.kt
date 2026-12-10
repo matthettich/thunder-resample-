@@ -37,6 +37,42 @@ class WavExportTest {
     @Test fun exportFloat32Mono() = roundTrip(SampleFormat.FLOAT32, mono = true, tolerance = 0f)
 
     @Test
+    fun shareTurnsAFloatTakeInto24Bit() {
+        val take = tmp.newFile("take.wav")
+        WavExport.write(take, signal, 2, 48000, SampleFormat.FLOAT32, mono = false)
+        val (info, data) = WavReader.readAll(take)
+        val dest = tmp.newFile("share.wav")
+        val out = WavExport.share(dest, data, info.channels, info.sampleRate)
+        assertEquals(SampleFormat.PCM24, out.format)
+        assertEquals(2, out.channels)
+        assertEquals(48000, out.sampleRate)
+
+        // Read the shared file as an outside app would: PCM (tag 1), 24 bits, same audio.
+        val (read, back) = WavReader.readAll(dest)
+        assertEquals(SampleFormat.PCM24, read.format)
+        assertEquals(24, read.format.bits)
+        assertEquals(2, read.channels)
+        assertEquals(500L, read.frames)
+        assertEquals(data.size, back.size)
+        for (i in data.indices) assertEquals("sample $i", data[i], back[i], 1f / 4_000_000f)
+    }
+
+    @Test
+    fun shareKeepsAMonoTakeMono() {
+        val take = tmp.newFile("mono.wav")
+        WavExport.write(take, Dsp.toMono(signal, 2), 1, 44100, SampleFormat.PCM16, mono = false)
+        val (info, data) = WavReader.readAll(take)
+        val dest = tmp.newFile("share_mono.wav")
+        WavExport.share(dest, data, info.channels, info.sampleRate)
+        val (read, back) = WavReader.readAll(dest)
+        assertEquals(1, read.channels)
+        assertEquals(44100, read.sampleRate)
+        assertEquals(SampleFormat.PCM24, read.format)
+        assertEquals(500L, read.frames)
+        for (i in data.indices) assertEquals("sample $i", data[i], back[i], 1f / 4_000_000f)
+    }
+
+    @Test
     fun monoSumHalvesThePeak() {
         val d = floatArrayOf(1f, 0f, 0f, 1f)
         val (out, ch) = WavExport.prepare(d, 2, mono = true)

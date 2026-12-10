@@ -100,6 +100,7 @@ class MainActivity : ComponentActivity() {
     private var playProgress by mutableFloatStateOf(0f)
     private var playerError by mutableStateOf<String?>(null)
     private var lastSeenTake: File? = null
+    private var shareBusy = false
     private var screen by mutableStateOf(Screen.RECORDER)
     private var showSettings by mutableStateOf(false)
 
@@ -469,13 +470,44 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Shares a 24-bit copy, not the take itself: some samplers reject 32-bit float WAVs.
+     * The copy lives in the cache and is replaced on every share, so it cannot pile up.
+     */
     private fun share(f: File) {
-        val uri = FileProvider.getUriForFile(this, "$packageName.files", f)
-        val send = Intent(Intent.ACTION_SEND)
-            .setType("audio/wav")
-            .putExtra(Intent.EXTRA_STREAM, uri)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        startActivity(Intent.createChooser(send, f.name))
+        if (shareBusy) return
+        shareBusy = true
+        playerError = "Preparing 24-bit share…"
+        lifecycleScope.launch {
+            val dir = File(cacheDir, "share")
+            val copy = File(dir, f.name)
+            val err = withContext(Dispatchers.IO) {
+                runCatching {
+                    dir.mkdirs()
+                    dir.listFiles()?.forEach { it.delete() }
+                    val (info, data) = WavReader.readAll(f)
+                    val need = info.frames * info.channels * WavExport.SHARE_FORMAT.bytes
+                    if (dir.usableSpace < need) {
+                        throw IllegalStateException(
+                            "Not enough space for the share copy (${Storage.size(need)} needed)"
+                        )
+                    }
+                    WavExport.share(copy, data, info.channels, info.sampleRate)
+                }.exceptionOrNull()
+            }
+            shareBusy = false
+            if (err != null) {
+                playerError = "Share failed: ${err.message ?: err.javaClass.simpleName}"
+                return@launch
+            }
+            playerError = null
+            val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.files", copy)
+            val send = Intent(Intent.ACTION_SEND)
+                .setType("audio/wav")
+                .putExtra(Intent.EXTRA_STREAM, uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            startActivity(Intent.createChooser(send, f.name))
+        }
     }
 
     private fun delete(f: File) {

@@ -11,6 +11,12 @@ import java.util.Locale
  */
 object WavExport {
 
+    /**
+     * SHARE format. The take itself is 32-bit float, which some samplers reject, so a
+     * shared copy is always 24-bit PCM: 8-bit-safe, wider support, and half the size.
+     */
+    val SHARE_FORMAT = SampleFormat.PCM24
+
     /** Samples and channel count as they should be written; mono sums the channels. */
     fun prepare(data: FloatArray, channels: Int, mono: Boolean): Pair<FloatArray, Int> =
         if (mono) Dsp.toMono(data, channels) to 1 else data to channels
@@ -27,6 +33,13 @@ object WavExport {
         WavWriter(file, sampleRate, ch, format).use { w -> w.write(out, 0, out.size) }
         return WavInfo(sampleRate, ch, format, (out.size / ch).toLong())
     }
+
+    /**
+     * Writes the copy that SHARE hands to other apps. Channels and sample rate stay as
+     * recorded; only the bit depth changes, so a stereo take does not become mono.
+     */
+    fun share(dest: File, data: FloatArray, channels: Int, sampleRate: Int): WavInfo =
+        write(dest, data, channels, sampleRate, SHARE_FORMAT, mono = false)
 
     /**
      * Expands a naming pattern. Tokens: `{name}`, `{note}`, `{n}`, `{date}`.

@@ -30,6 +30,7 @@ CI on `main` is green and the rolling `test-build` release carries the merged AP
 5. **BY SILENCE** on a riff with gaps; check the chop ranges.
 6. **DETECT NOTE** on a held bass note; is the note name right?
 7. Set the export folder to the Thunder Plus sample folder, export 24-bit, load it in Thunder Plus. (The 24-bit and MONO files are already proven valid in an emulator; this step tests Thunder Plus reading them.)
+7b. Tap **SHARE** on a take and send it to a sampler or messaging app. The copy is 24-bit, so it must load where a 32-bit float take did not. On the Fold: send it to the sampler that refused the old SHARE, and check its file name and length. Then SHARE a MONO take and check it stays one channel.
 8. SETTINGS: TONE self-test still records at about −12 dBFS.
 9. Force-stop the app mid-record, reopen: is the take listed and playable?
 
@@ -86,6 +87,21 @@ Fixed in this review:
 - Checked in the emulator at 360 dp and at 1280 dp (two panes): the size line stays on one line, and the list total fits. At 360 dp a take name now wraps to a second line, because one line hid the end of every name and the three takes looked the same. Screenshots: `docs/screenshots/narrow360-takes.png`, `docs/screenshots/wide-takes.png`.
 
 Checked with `./gradlew testDebugUnitTest assembleDebug`. The storage check and the size line can be tried on any device: with the disk nearly full, REC must refuse and say how much is free. Not verified on hardware: every audio fix is inside the audio thread or the projection callback, which an emulator cannot drive. The device test that covers them: record, let the disk fall behind or stop from the status-bar chip, and check that the takes are still right.
+
+## SHARE sends a 24-bit copy (10 Dec, emulator)
+Takes stay 32-bit float in `files/takes/`, but some samplers reject that format. SHARE now writes a 24-bit PCM copy into `cache/share/` and shares that copy:
+- Same channel count, same sample rate, only the bit depth changes. A mono take stays mono.
+- The copy has the take's name, so the receiving app sees the same file name.
+- Each share deletes the earlier copy first, so the cache holds one copy and cannot fill up.
+- If the cache has less free space than the copy needs, the app says so instead of writing a broken file.
+- The conversion (`WavExport.share`) is unit-tested on the JVM: a 32F stereo take and a 24-bit mono take both come back as 24-bit with the same samples, channels and rate.
+
+Checked in the emulator with the real share sheet:
+- 32F stereo take (124 800 frames, 998 458 bytes) → copy of 748 844 bytes: RIFF/WAVE, PCM (tag 1), 2 channels, 48 000 Hz, 24-bit, block align 6, byte rate 288 000, RIFF size correct. Every sample is within one 24-bit step of the source. The take itself is unchanged, still 998 458 bytes of float.
+- 24-bit mono take (96 000 frames) → copy of 288 044 bytes: PCM, 1 channel, 48 000 Hz, 24-bit, samples within one step.
+- After the second share the cache held only the new copy; the sheet opened with the take's name and Bluetooth and Messaging as targets. No crash and no FATAL EXCEPTION in logcat.
+- Screenshot: `docs/screenshots/share-chooser.png`.
+- Not covered: a real receiving app reading the shared copy (the emulator's sheet has no sampler, and Bluetooth needs a device). That is step 7b of the test list above.
 
 ## Next
 - Claude: M6 full diff review, audio-thread audit, fixes, signed release build, updated checklist.

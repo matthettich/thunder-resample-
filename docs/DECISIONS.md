@@ -35,3 +35,5 @@
 - If the capture thread will not stop within 1 s, the AudioRecord stays open and an error is shown; releasing it under a blocked read would throw on the audio thread. (M6)
 - REC is refused under 200 MB free (about nine minutes of stereo float), checked before the consent dialog; the takes list shows each take's size and the total. (M6)
 - A take name in the list may use two lines, then an ellipsis: at 360 dp one line hid the end of every name, so three takes looked identical. (10 Dec, emulator)
+- SHARE writes a temporary 24-bit PCM copy and shares that, not the 32F take, because some samplers reject float WAVs; channels and rate stay as recorded, so a mono take stays mono. (10 Dec)
+- The share copy has the take's name and lives in `cache/share/`; a new share deletes the old copy first, so the cache holds one copy and cannot fill the disk. (10 Dec)

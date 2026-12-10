@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <files-path name="takes" path="takes/" />
+    <!-- SHARE writes a 24-bit copy here; takes stay 32-bit float. -->
+    <cache-path name="share" path="share/" />
 </paths>
