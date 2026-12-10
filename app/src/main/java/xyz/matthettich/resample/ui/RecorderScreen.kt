@@ -48,6 +48,7 @@ fun RecorderScreen(
     onPlay: (File) -> Unit,
     onShare: (File) -> Unit,
     onDelete: (File) -> Unit,
+    onEdit: (File) -> Unit,
     options: CaptureOptions,
     onOptions: (CaptureOptions) -> Unit,
     onTone: () -> Unit,
@@ -190,6 +191,8 @@ fun RecorderScreen(
                 SkinButton("Share", Modifier.weight(1f)) { onShare(selected) }
                 SkinButton("Delete", Modifier.weight(1f)) { onDelete(selected) }
             }
+            Spacer(Modifier.height(8.dp))
+            SkinButton("Edit take", Modifier.fillMaxWidth(), fill = Skin.pink) { onEdit(selected) }
         }
 
         Spacer(Modifier.height(20.dp))

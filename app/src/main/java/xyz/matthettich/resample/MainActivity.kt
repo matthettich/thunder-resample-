@@ -12,39 +12,65 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import xyz.matthettich.resample.audio.TestTone
-import xyz.matthettich.resample.audio.Waveform
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import xyz.matthettich.resample.audio.Dsp
+import xyz.matthettich.resample.audio.Pitch
 import xyz.matthettich.resample.audio.Player
+import xyz.matthettich.resample.audio.Segment
+import xyz.matthettich.resample.audio.Segmenter
+import xyz.matthettich.resample.audio.TestTone
+import xyz.matthettich.resample.audio.WavInfo
 import xyz.matthettich.resample.audio.WavReader
+import xyz.matthettich.resample.audio.WavWriter
+import xyz.matthettich.resample.audio.Waveform
 import xyz.matthettich.resample.capture.CaptureService
+import xyz.matthettich.resample.capture.CaptureState
 import xyz.matthettich.resample.capture.CaptureStatus
 import xyz.matthettich.resample.data.Settings
 import xyz.matthettich.resample.data.SettingsStore
+import xyz.matthettich.resample.ui.EditorActions
+import xyz.matthettich.resample.ui.EditorScreen
 import xyz.matthettich.resample.ui.RecorderScreen
 import xyz.matthettich.resample.ui.ResampleTheme
+import xyz.matthettich.resample.ui.Skin
+import xyz.matthettich.resample.ui.TabBar
 import xyz.matthettich.resample.ui.TakeItem
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import kotlin.math.log10
 
 class MainActivity : ComponentActivity() {
 
+    private enum class Screen { RECORDER, EDITOR }
+
     private val player = Player()
+    private var settings by mutableStateOf(Settings())
+    private lateinit var settingsStore: SettingsStore
+
+    // Library.
     private var takes by mutableStateOf(emptyList<TakeItem>())
     private var playing by mutableStateOf<File?>(null)
     private var selected by mutableStateOf<File?>(null)
@@ -52,8 +78,28 @@ class MainActivity : ComponentActivity() {
     private var playProgress by mutableFloatStateOf(0f)
     private var playerError by mutableStateOf<String?>(null)
     private var lastSeenTake: File? = null
-    private var settings by mutableStateOf(Settings())
-    private lateinit var settingsStore: SettingsStore
+    private var screen by mutableStateOf(Screen.RECORDER)
+
+    // Editor: the working copy lives in memory until SAVE writes it back.
+    private var editFile by mutableStateOf<File?>(null)
+    private var editInfo by mutableStateOf<WavInfo?>(null)
+    private var editData by mutableStateOf<FloatArray?>(null)
+    private var editRevision by mutableIntStateOf(0)
+    private var editIn by mutableIntStateOf(0)
+    private var editOut by mutableIntStateOf(0)
+    private var editHandle by mutableIntStateOf(1)
+    private var editZoom by mutableFloatStateOf(1f)
+    private var editViewStart by mutableFloatStateOf(0f)
+    private var editNote by mutableStateOf<String?>(null)
+    private var editDirty by mutableStateOf(false)
+    private var editStatus by mutableStateOf<String?>(null)
+    private var editFadeMs by mutableIntStateOf(50)
+    private var editZeroSnap by mutableStateOf(true)
+    private var editPreview by mutableStateOf(false)
+    private var editProgress by mutableFloatStateOf(0f)
+    private var chop by mutableStateOf(emptyList<Segment>())
+    private var chopKeep by mutableStateOf(emptyList<Boolean>())
+    private var loadingEdit by mutableStateOf(false)
 
     // Step 2: consent result → foreground service (PLAN.md §4.3).
     private val projectionLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -102,7 +148,38 @@ class MainActivity : ComponentActivity() {
                         delay(30)
                     }
                 }
-                RecorderScreen(
+                LaunchedEffect(editPreview) {
+                    while (editPreview) {
+                        editProgress = player.progress()
+                        delay(30)
+                    }
+                }
+                AppContent(state)
+            }
+        }
+    }
+
+    @Composable
+    private fun AppContent(state: CaptureState) {
+        val data = editData
+        val info = editInfo
+        // Recomputing 1200 columns is cheap, and the editor needs a fresh view after each edit.
+        val editorWave = remember(data, editRevision) {
+            data?.let { Waveform.of(it, info?.channels ?: 2, 1200) }
+        }
+        Column(
+            Modifier
+                .fillMaxSize()
+                .background(Skin.paper)
+                .windowInsetsPadding(WindowInsets.safeDrawing),
+        ) {
+            TabBar(
+                items = listOf("Recorder", "Editor"),
+                selected = if (screen == Screen.RECORDER) 0 else 1,
+                onSelect = { screen = if (it == 0) Screen.RECORDER else Screen.EDITOR },
+            )
+            when (screen) {
+                Screen.RECORDER -> RecorderScreen(
                     state = state,
                     takes = takes,
                     playing = playing,
@@ -112,11 +189,12 @@ class MainActivity : ComponentActivity() {
                     playerError = playerError,
                     onSelect = ::select,
                     onRecord = ::startCapture,
-                    onStop = { CaptureService.stop(this) },
-                    onGrab = { CaptureService.grab(this) },
+                    onStop = { CaptureService.stop(this@MainActivity) },
+                    onGrab = { CaptureService.grab(this@MainActivity) },
                     onPlay = ::togglePlay,
                     onShare = ::share,
                     onDelete = ::delete,
+                    onEdit = ::openEditor,
                     options = settings.toCaptureOptions(),
                     onTone = { TestTone.play() },
                     onOptions = { o ->
@@ -127,11 +205,70 @@ class MainActivity : ComponentActivity() {
                         )
                         settingsStore.save(settings)
                     },
-                    modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+                )
+                Screen.EDITOR -> EditorScreen(
+                    fileName = editFile?.name,
+                    wave = editorWave,
+                    frames = if (info != null && info.channels > 0) (data?.size ?: 0) / info.channels else 0,
+                    sampleRate = info?.sampleRate ?: 48000,
+                    channels = info?.channels ?: 2,
+                    durationMs = if (info != null && info.channels > 0) {
+                        Dsp.frames(data ?: FloatArray(0), info.channels).toLong() * 1000 / info.sampleRate
+                    } else {
+                        0
+                    },
+                    selIn = editIn,
+                    selOut = editOut,
+                    activeHandle = editHandle,
+                    onSelection = ::setSelection,
+                    onActiveHandle = { editHandle = it },
+                    zoom = editZoom,
+                    onZoom = { editZoom = it },
+                    viewStart = editViewStart,
+                    onViewStart = { editViewStart = it },
+                    playhead = if (editPreview) editProgress else null,
+                    playing = editPreview,
+                    note = editNote,
+                    dirty = editDirty,
+                    status = if (loadingEdit) "Loading…" else editStatus,
+                    fadeMs = editFadeMs,
+                    onFadeMs = { editFadeMs = it },
+                    zeroSnap = editZeroSnap,
+                    onZeroSnap = { editZeroSnap = it },
+                    chop = chop,
+                    chopKeep = chopKeep,
+                    onChopKeep = { i, keep ->
+                        chopKeep = chopKeep.mapIndexed { idx, v -> if (idx == i) keep else v }
+                    },
+                    actions = editorActions(),
                 )
             }
         }
     }
+
+    private fun editorActions() = EditorActions(
+        onPreview = { preview(false) },
+        onLoop = { preview(true) },
+        onStop = {
+            player.stop()
+            editPreview = false
+        },
+        onTrim = ::trimToSelection,
+        onFadeIn = { editInPlace("FADE IN ${editFadeMs} ms") { d, ch, rate -> Dsp.fadeIn(d, ch, rate, editFadeMs) } },
+        onFadeOut = { editInPlace("FADE OUT ${editFadeMs} ms") { d, ch, rate -> Dsp.fadeOut(d, ch, rate, editFadeMs) } },
+        onNormalize = ::normalize,
+        onDc = { editInPlace("DC removed") { d, ch, _ -> Dsp.removeDc(d, ch) } },
+        onReverse = { editInPlace("REVERSED") { d, ch, _ -> Dsp.reverse(d, ch) } },
+        onChopSilence = { chopBy(silence = true) },
+        onChopTransient = { chopBy(silence = false) },
+        onChopWrite = ::writeChops,
+        onDetectNote = ::detectNote,
+        onRenameNote = ::renameWithNote,
+        onSave = ::saveEdit,
+        onReload = { editFile?.let(::openEditor) },
+    )
+
+    // ---- capture ----
 
     private fun startCapture() {
         player.stop()
@@ -153,6 +290,8 @@ class MainActivity : ComponentActivity() {
         }
         projectionLauncher.launch(intent)
     }
+
+    // ---- library ----
 
     private fun refreshTakes() {
         takes = CaptureService.takesDir(this)
@@ -210,12 +349,242 @@ class MainActivity : ComponentActivity() {
         }
         f.delete()
         refreshTakes()
+        if (editFile == f) {
+            editFile = null
+            editInfo = null
+            editData = null
+            editDirty = false
+            chop = emptyList()
+            chopKeep = emptyList()
+        }
         if (selected == f) {
             selected = null
             selectedWave = null
             takes.firstOrNull()?.let { select(it.file) }
         }
     }
+
+    // ---- editor ----
+
+    private fun openEditor(f: File) {
+        player.stop()
+        playing = null
+        editPreview = false
+        screen = Screen.EDITOR
+        loadingEdit = true
+        editStatus = null
+        lifecycleScope.launch {
+            val loaded = withContext(Dispatchers.IO) { runCatching { WavReader.readAll(f) } }
+            loadingEdit = false
+            val pair = loaded.getOrNull()
+            if (pair == null) {
+                editStatus = "Couldn't read ${f.name}: ${loaded.exceptionOrNull()?.message}"
+                return@launch
+            }
+            editFile = f
+            editInfo = pair.first
+            editData = pair.second
+            editIn = 0
+            editOut = pair.first.frames.toInt().coerceAtLeast(0)
+            editHandle = 1
+            editZoom = 1f
+            editViewStart = 0f
+            editNote = null
+            editDirty = false
+            chop = emptyList()
+            chopKeep = emptyList()
+            editStatus = "${f.name} loaded"
+            editRevision++
+        }
+    }
+
+    private fun setSelection(a: Int, b: Int) {
+        val info = editInfo ?: return
+        val d = editData ?: return
+        val total = Dsp.frames(d, info.channels)
+        var start = a.coerceIn(0, total)
+        var end = b.coerceIn(start, total)
+        if (editZeroSnap) {
+            start = Dsp.nearestZeroCrossing(d, info.channels, start)
+            end = Dsp.nearestZeroCrossing(d, info.channels, end).coerceAtLeast(start)
+        }
+        editIn = start
+        editOut = end
+    }
+
+    private inline fun editInPlace(label: String, block: (FloatArray, Int, Int) -> Unit) {
+        val d = editData ?: return
+        val info = editInfo ?: return
+        block(d, info.channels, info.sampleRate)
+        editDirty = true
+        editStatus = label
+        editRevision++
+    }
+
+    private fun trimToSelection() {
+        val d = editData ?: return
+        val info = editInfo ?: return
+        if (editOut <= editIn) {
+            editStatus = "Selection is empty."
+            return
+        }
+        val cut = Dsp.trim(d, info.channels, editIn, editOut)
+        editData = cut
+        editIn = 0
+        editOut = Dsp.frames(cut, info.channels)
+        editDirty = true
+        editStatus = "Trimmed to ${editOut} frames"
+        editRevision++
+    }
+
+    private fun normalize() {
+        val d = editData ?: return
+        val before = Dsp.peak(d)
+        if (before <= 0f) {
+            editStatus = "Take is silent."
+            return
+        }
+        val gain = Dsp.normalize(d, -0.3f)
+        editDirty = true
+        editRevision++
+        editStatus = if (gain == 1f) {
+            "Already at %.1f dBFS".format(Dsp.peakDb(d))
+        } else {
+            "Normalized to -0.3 dBFS (%+.1f dB)".format(20 * log10(gain.toDouble()))
+        }
+    }
+
+    private fun chopBy(silence: Boolean) {
+        val d = editData ?: return
+        val info = editInfo ?: return
+        editStatus = "Looking for chops…"
+        val segs = if (silence) {
+            Dsp.silenceChop(d, info.channels, info.sampleRate)
+        } else {
+            Dsp.transientChop(d, info.channels, info.sampleRate)
+        }
+        chop = segs
+        chopKeep = List(segs.size) { true }
+        editStatus = if (segs.isEmpty()) "No chops found. Try the other mode." else "${segs.size} chop(s)."
+    }
+
+    private fun writeChops() {
+        val d = editData ?: return
+        val info = editInfo ?: return
+        val kept = chop.filterIndexed { i, _ -> chopKeep.getOrElse(i) { true } }
+        if (kept.isEmpty()) return
+        val base = editFile?.nameWithoutExtension ?: "take"
+        editStatus = "Writing ${kept.size} take(s)…"
+        lifecycleScope.launch {
+            val files = withContext(Dispatchers.IO) {
+                runCatching {
+                    Segmenter.write(d, info.channels, info.sampleRate, kept, CaptureService.takesDir(this@MainActivity)) { i ->
+                        "${base}_${"%02d".format(i + 1)}.wav"
+                    }
+                }.getOrNull()
+            }
+            if (files == null) {
+                editStatus = "Writing chops failed."
+                return@launch
+            }
+            refreshTakes()
+            chop = emptyList()
+            chopKeep = emptyList()
+            editStatus = "Wrote ${files.size} take(s)."
+        }
+    }
+
+    private fun detectNote() {
+        val d = editData ?: return
+        val info = editInfo ?: return
+        editStatus = "Listening…"
+        lifecycleScope.launch {
+            val hz = withContext(Dispatchers.Default) {
+                val slice = if (editOut > editIn) {
+                    d.copyOfRange(editIn * info.channels, editOut * info.channels)
+                } else {
+                    d
+                }
+                Pitch.detect(slice, info.channels, info.sampleRate)
+            }
+            editNote = hz?.let { Pitch.fileNameNote(it) }
+            editStatus = if (hz == null) "No clear pitch in the selection." else "%.1f Hz → %s".format(hz, editNote)
+        }
+    }
+
+    private fun renameWithNote() {
+        val f = editFile ?: return
+        val note = editNote ?: return
+        if (editDirty) {
+            editStatus = "Save first, then rename."
+            return
+        }
+        val base = f.nameWithoutExtension.replace(Regex("_[A-G]s?\\d$"), "")
+        val target = File(f.parentDir(), "${base}_$note.wav")
+        if (target.exists() && target != f) {
+            editStatus = "${target.name} already exists."
+            return
+        }
+        if (!f.renameTo(target)) {
+            editStatus = "Rename failed."
+            return
+        }
+        if (selected == f) selected = target
+        editFile = target
+        refreshTakes()
+        editStatus = "Renamed to ${target.name}"
+    }
+
+    private fun saveEdit() {
+        val d = editData ?: return
+        val info = editInfo ?: return
+        val f = editFile ?: return
+        editStatus = "Saving…"
+        lifecycleScope.launch {
+            val err = withContext(Dispatchers.IO) {
+                runCatching {
+                    // Write next to the take and swap, so a failed save cannot eat it.
+                    val tmp = File(f.parentFile, f.name + ".tmp")
+                    WavWriter(tmp, info.sampleRate, info.channels).use { w -> w.write(d, 0, d.size) }
+                    Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                }.exceptionOrNull()
+            }
+            if (err == null) {
+                editDirty = false
+                editStatus = "Saved ${f.name}"
+                refreshTakes()
+                if (selected == f) {
+                    selectedWave = null
+                    select(f)
+                }
+            } else {
+                editStatus = "Save failed: ${err.message}"
+            }
+        }
+    }
+
+    private fun preview(loop: Boolean) {
+        val d = editData ?: return
+        val info = editInfo ?: return
+        val ch = info.channels
+        val from = (editIn * ch).coerceIn(0, d.size)
+        val to = (editOut * ch).coerceIn(from, d.size)
+        if (to <= from) {
+            editStatus = "Selection is empty."
+            return
+        }
+        val slice = d.copyOfRange(from, to)
+        editPreview = true
+        editProgress = 0f
+        player.playSamples(slice, ch, info.sampleRate, loop) { err ->
+            runOnUiThread {
+                editPreview = false
+                if (err != null) editStatus = err
+            }
+        }
+    }
+
+    private fun File.parentDir(): File = parentFile ?: File("/")
 
     override fun onDestroy() {
         player.stop()

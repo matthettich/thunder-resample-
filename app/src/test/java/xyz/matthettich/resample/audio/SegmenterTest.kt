@@ -67,6 +67,23 @@ class SegmenterTest {
     }
 
     @Test
+    fun writesChopsStraightFromMemory() {
+        val data = FloatArray(1000 * 2) { i -> (i % 50) / 50f }
+        val dir = tmp.newFolder("chops")
+        val files = Segmenter.write(
+            data, 2, 48000,
+            listOf(Segment(0, 100), Segment(200, 400), Segment(500, 500)),
+            dir,
+        ) { i -> "c$i.wav" }
+        // The empty third segment is skipped.
+        assertEquals(listOf("c0.wav", "c1.wav"), files.map { it.name })
+        assertEquals(100L, WavReader.info(files[0]).frames)
+        assertEquals(200L, WavReader.info(files[1]).frames)
+        val (_, cut) = WavReader.readAll(files[1])
+        for (i in cut.indices) assertEquals(data[200 * 2 + i], cut[i], 0f)
+    }
+
+    @Test
     fun monoSourceStaysMono() {
         val src = source(2000, channels = 1)
         val dir = tmp.newFolder("out")
