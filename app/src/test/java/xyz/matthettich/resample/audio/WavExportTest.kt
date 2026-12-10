@@ -108,6 +108,33 @@ class WavExportTest {
     }
 
     @Test
+    fun uniqueSetLeavesAFreeSetAlone() {
+        val names = listOf("t_01.wav", "t_02.wav", "t_03.wav")
+        assertEquals(names, WavExport.uniqueSet(names, emptySet()))
+        assertEquals(names, WavExport.uniqueSet(names, setOf("other.wav")))
+    }
+
+    @Test
+    fun uniqueSetMarksEveryChopWhenOneNameIsTaken() {
+        // A single export of the same take already owns t_01.wav.
+        assertEquals(
+            listOf("t_01_2.wav", "t_02_2.wav", "t_03_2.wav"),
+            WavExport.uniqueSet(listOf("t_01.wav", "t_02.wav", "t_03.wav"), setOf("t_01.wav")),
+        )
+    }
+
+    @Test
+    fun uniqueSetSkipsToTheNextFreeMarker() {
+        assertEquals(
+            listOf("t_01_3.wav", "t_02_3.wav"),
+            WavExport.uniqueSet(
+                listOf("t_01.wav", "t_02.wav"),
+                setOf("t_01.wav", "t_01_2.wav", "t_02_2.wav"),
+            ),
+        )
+    }
+
+    @Test
     fun dateStampIsStableForATime() {
         val stamp = WavExport.dateStamp(Date(0))
         assertEquals(15, stamp.length)

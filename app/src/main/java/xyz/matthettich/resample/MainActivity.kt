@@ -733,6 +733,13 @@ class MainActivity : ComponentActivity() {
         exportStatus = "Exporting ${kept.size} chop(s)…"
         lifecycleScope.launch {
             val (ok, error) = withContext(Dispatchers.IO) {
+                // Resolve the whole set together so a taken name moves every chop, not just one.
+                val names = WavExport.uniqueSet(
+                    kept.mapIndexed { i, _ ->
+                        WavExport.name(settings.namingPattern, base, editNote, i + 1, stamp) + ".wav"
+                    },
+                    Exporter.existingNames(this@MainActivity, tree),
+                )
                 var written = 0
                 var firstError: String? = null
                 kept.forEachIndexed { i, seg ->
@@ -743,7 +750,7 @@ class MainActivity : ComponentActivity() {
                         (start * info.channels).toInt(),
                         (end * info.channels).toInt(),
                     )
-                    val name = WavExport.name(settings.namingPattern, base, editNote, i + 1, stamp) + ".wav"
+                    val name = names[i]
                     val res = Exporter.write(this@MainActivity, tree, name) { tmp ->
                         WavExport.write(
                             tmp, slice, info.channels, info.sampleRate,

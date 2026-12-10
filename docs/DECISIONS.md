@@ -29,3 +29,4 @@
 - In the two-pane layout the recorder pane drops its own title, because the shared header already shows it. (M5)
 - Export names are made unique in the app (`name_2.wav`) by listing the picked folder, because the provider renames duplicates to "name.wav (1)" and the extension is no longer last. (10 Dec, emulator)
 - The export folder label is re-read from the tree's document URI on start: the tree URI itself has no display name, so older picks showed the document id `primary:Export`. (10 Dec)
+- A chopped set is named as a unit: if any name in the set is taken, every file gets the same `_2` marker (`_01_2`, `_02_2`, `_03_2`) instead of only the clashing one. (10 Dec, emulator)

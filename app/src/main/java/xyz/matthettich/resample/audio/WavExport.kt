@@ -54,10 +54,37 @@ object WavExport {
      */
     fun uniqueName(base: String, taken: Set<String>): String {
         if (base !in taken) return base
+        return withCopySuffix(base, 2, taken)
+    }
+
+    /**
+     * Names for a set (a chopped take) so the numbering stays consistent: either every file
+     * gets its plain name, or every file gets the same `_2` copy marker. Otherwise a single
+     * export of the same take pushes only chop 1 to `_01_2`, which looks like a different set.
+     */
+    fun uniqueSet(bases: List<String>, taken: Set<String>): List<String> {
+        if (bases.none { it in taken }) return bases
+        var n = 2
+        while (true) {
+            // One marker for the whole set, so all the file names agree.
+            val candidates = bases.map { withMarker(it, n) }
+            if (candidates.none { it in taken }) return candidates
+            n++
+        }
+    }
+
+    private fun withMarker(base: String, n: Int): String {
         val dot = base.lastIndexOf('.')
         val stem = if (dot > 0) base.substring(0, dot) else base
         val ext = if (dot > 0) base.substring(dot) else ""
-        var n = 2
+        return "${stem}_$n$ext"
+    }
+
+    private fun withCopySuffix(base: String, from: Int, taken: Set<String>): String {
+        val dot = base.lastIndexOf('.')
+        val stem = if (dot > 0) base.substring(0, dot) else base
+        val ext = if (dot > 0) base.substring(dot) else ""
+        var n = from
         while ("${stem}_$n$ext" in taken) n++
         return "${stem}_$n$ext"
     }

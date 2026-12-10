@@ -57,7 +57,7 @@ The export path ran end to end in the emulator, with the real system folder pick
 - Chopped set: **BY SILENCE** found 3 chops (0.000–0.620, 0.980–1.620, 1.980–2.600 s). **EXPORT 3 CHOP(S)** at 24-bit wrote three files of 178 604, 184 364 and 178 604 bytes. Each is a valid 24-bit stereo WAV, and each matches the source at its own offset to within one 24-bit step.
 - Both the 32F file and a chop load back into the app: 2.600 s / 124 800 frames and 0.620 s / 29 760 frames, peaks as expected, waveform drawn, IN/OUT at 0.620 s.
 - No crash and no FATAL EXCEPTION in logcat.
-- Known quirk, not fixed: the chops use `{n}` = chop number, so if the whole take was exported first, chop 1 gets the copy suffix (`take_..._01_2.wav`) while chops 2 and 3 do not. Every file still ends in `.wav` and the sort order holds.
+- Chop numbering is set-wide: a chop set exported into a folder that already holds a name from the set gets the same copy marker on every file. Checked in the emulator: whole take first, then chops gives `_01_2`, `_02_2`, `_03_2`; a clean folder gives `_01`, `_02`, `_03`; a second set gives `_01_2`, `_02_2`, `_03_2`.
 - Not covered: a real SD card or Google Drive provider (the emulator has internal storage only), and Thunder Plus reading the files.
 - Screenshot: `docs/screenshots/wide-export-chops.png`.
 

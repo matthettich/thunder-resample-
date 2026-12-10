@@ -26,7 +26,7 @@ object Exporter {
     }
 
     /** Names already in the picked folder, so an export never lands on "name.wav (1)". */
-    private fun existingNames(context: Context, tree: Uri): Set<String> = try {
+    fun existingNames(context: Context, tree: Uri): Set<String> = try {
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(
             tree, DocumentsContract.getTreeDocumentId(tree),
         )
