@@ -51,6 +51,8 @@ fun RecorderScreen(
     onEdit: (File) -> Unit,
     options: CaptureOptions,
     onOptions: (CaptureOptions) -> Unit,
+    /** The two-pane layout draws its own header, so the pane drops the repeated title. */
+    showTitle: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val recording = state.status == CaptureStatus.RECORDING
@@ -61,15 +63,17 @@ fun RecorderScreen(
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
     ) {
-        Text(
-            buildAnnotatedString {
-                append("THUNDER")
-                withStyle(SpanStyle(color = Skin.pink)) { append("+") }
-                append(" RESAMPLE")
-            },
-            style = MaterialTheme.typography.titleLarge,
-        )
-        Spacer(Modifier.height(16.dp))
+        if (showTitle) {
+            Text(
+                buildAnnotatedString {
+                    append("THUNDER")
+                    withStyle(SpanStyle(color = Skin.pink)) { append("+") }
+                    append(" RESAMPLE")
+                },
+                style = MaterialTheme.typography.titleLarge,
+            )
+            Spacer(Modifier.height(16.dp))
+        }
 
         Column(
             Modifier

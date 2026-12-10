@@ -25,3 +25,5 @@
 - TONE, 16-BIT and MIRROR moved into the SETTINGS screen; the recorder keeps only the trigger on/off switch, which is a recording mode, not a device workaround. (M5)
 - Two panes start at 720 dp width: the folded Fold is narrower, the unfolded one is wider. Settings becomes a full pane in the wide layout. (M5)
 - Settings writes on every tap through the existing store; no Apply button, so a setting can't be forgotten. (M5)
+- SkinButton uses 8 dp side padding so a long label such as NORMALIZE stays on one line at 360 dp. (M5)
+- In the two-pane layout the recorder pane drops its own title, because the shared header already shows it. (M5)

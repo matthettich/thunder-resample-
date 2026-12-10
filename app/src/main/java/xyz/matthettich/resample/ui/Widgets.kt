@@ -35,7 +35,8 @@ fun SkinButton(
             .background(if (enabled) fill else Skin.panel2)
             .border(1.dp, if (enabled) Skin.ink else Skin.dim)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            // 8 dp keeps a long label like NORMALIZE on one line in a third of a 360 dp screen.
+            .padding(horizontal = 8.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(

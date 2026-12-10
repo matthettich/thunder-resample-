@@ -215,9 +215,9 @@ class MainActivity : ComponentActivity() {
             val wide = maxWidth >= 720.dp
             if (wide && !showSettings) {
                 Column(Modifier.fillMaxSize()) {
-                    WideHeader("THUNDER+") { showSettings = true }
+                    WideHeader("Settings") { showSettings = true }
                     Row(Modifier.fillMaxSize()) {
-                        Box(Modifier.weight(0.45f).fillMaxHeight()) { RecorderPane(state) }
+                        Box(Modifier.weight(0.45f).fillMaxHeight()) { RecorderPane(state, showTitle = false) }
                         Box(Modifier.width(1.dp).fillMaxHeight().background(Skin.ink))
                         Box(Modifier.weight(0.55f).fillMaxHeight()) { EditorPane(editorWave) }
                     }
@@ -275,14 +275,16 @@ class MainActivity : ComponentActivity() {
                 },
                 style = MaterialTheme.typography.titleMedium,
             )
+            Spacer(Modifier.width(12.dp))
             Spacer(Modifier.weight(1f))
             SkinButton(action) { onAction() }
         }
     }
 
     @Composable
-    private fun RecorderPane(state: CaptureState) {
+    private fun RecorderPane(state: CaptureState, showTitle: Boolean = true) {
         RecorderScreen(
+            showTitle = showTitle,
                     state = state,
                     takes = takes,
                     playing = playing,

@@ -9,6 +9,7 @@
 - M3 editor + chop: **merged to main**.
 - M4 export: **merged to main**.
 - M5 polish + Fold: **merged to main** (Settings screen, two-pane layout).
+- Layout fixes from the emulator pass: merged to main.
 - Next: M6 review, audio-thread audit, signed release build (Claude).
 
 CI on `main` is green and the rolling `test-build` release carries the merged APK.
@@ -30,6 +31,14 @@ CI on `main` is green and the rolling `test-build` release carries the merged AP
 7. Set the export folder to the Thunder Plus sample folder, export 24-bit, load it in Thunder Plus.
 8. SETTINGS: TONE self-test still records at about −12 dBFS.
 9. Force-stop the app mid-record, reopen: is the take listed and playable?
+
+## Emulator check (10 Dec, API 30 x86_64)
+The merged build ran in an Android emulator before Matt's device test:
+- Recorder, editor and settings render in the folded layout (411 dp and 360 dp) and in the two-pane layout at 1280 dp.
+- No launch crash and no FATAL EXCEPTION in logcat while switching screens, resizing the display and opening a take.
+- Screenshots: `docs/screenshots/`.
+- Three layout bugs found and fixed: the app title was drawn twice in the two-pane header, the wide header's button said "THUNDER+" instead of SETTINGS, and NORMALIZE wrapped onto two lines at 360 dp.
+- Not covered: capture itself (an emulator has no app playback to record), MediaProjection consent, SAF export, and the Fold's real panel sizes.
 
 ## Next
 - Claude: M6 full diff review, audio-thread audit, fixes, signed release build, updated checklist.
