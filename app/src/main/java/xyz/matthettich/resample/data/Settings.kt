@@ -1,6 +1,7 @@
 package xyz.matthettich.resample.data
 
 import android.content.Context
+import xyz.matthettich.resample.audio.SampleFormat
 import xyz.matthettich.resample.capture.CaptureOptions
 
 /**
@@ -16,6 +17,13 @@ data class Settings(
     val thresholdDb: Float = -50f,
     val holdMs: Int = 1500,
     val grabSeconds: Int = 60,
+    // M4: export.
+    val exportFormat: SampleFormat = SampleFormat.PCM24,
+    val exportMono: Boolean = false,
+    val namingPattern: String = "{name}_{note}_{n}",
+    /** SAF tree the user picked, as a string; null until they pick one. */
+    val exportTreeUri: String? = null,
+    val exportFolderName: String? = null,
 ) {
     fun toCaptureOptions(): CaptureOptions = CaptureOptions(
         force16Bit = force16Bit,
@@ -38,6 +46,13 @@ class SettingsStore(context: Context) {
         thresholdDb = prefs.getFloat("threshold_db", -50f),
         holdMs = prefs.getInt("hold_ms", 1500),
         grabSeconds = prefs.getInt("grab_seconds", 60),
+        exportFormat = prefs.getString("export_format", null)
+            ?.let { runCatching { SampleFormat.valueOf(it) }.getOrNull() }
+            ?: SampleFormat.PCM24,
+        exportMono = prefs.getBoolean("export_mono", false),
+        namingPattern = prefs.getString("naming", null) ?: "{name}_{note}_{n}",
+        exportTreeUri = prefs.getString("export_tree", null),
+        exportFolderName = prefs.getString("export_folder", null),
     )
 
     fun save(s: Settings) {
@@ -48,6 +63,11 @@ class SettingsStore(context: Context) {
             .putFloat("threshold_db", s.thresholdDb)
             .putInt("hold_ms", s.holdMs)
             .putInt("grab_seconds", s.grabSeconds)
+            .putString("export_format", s.exportFormat.name)
+            .putBoolean("export_mono", s.exportMono)
+            .putString("naming", s.namingPattern)
+            .putString("export_tree", s.exportTreeUri)
+            .putString("export_folder", s.exportFolderName)
             .apply()
     }
 }

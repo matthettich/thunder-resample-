@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -41,6 +42,7 @@ import xyz.matthettich.resample.audio.Player
 import xyz.matthettich.resample.audio.Segment
 import xyz.matthettich.resample.audio.Segmenter
 import xyz.matthettich.resample.audio.TestTone
+import xyz.matthettich.resample.audio.WavExport
 import xyz.matthettich.resample.audio.WavInfo
 import xyz.matthettich.resample.audio.WavReader
 import xyz.matthettich.resample.audio.WavWriter
@@ -50,8 +52,10 @@ import xyz.matthettich.resample.capture.CaptureState
 import xyz.matthettich.resample.capture.CaptureStatus
 import xyz.matthettich.resample.data.Settings
 import xyz.matthettich.resample.data.SettingsStore
+import xyz.matthettich.resample.export.Exporter
 import xyz.matthettich.resample.ui.EditorActions
 import xyz.matthettich.resample.ui.EditorScreen
+import xyz.matthettich.resample.ui.ExportUi
 import xyz.matthettich.resample.ui.RecorderScreen
 import xyz.matthettich.resample.ui.ResampleTheme
 import xyz.matthettich.resample.ui.Skin
@@ -100,6 +104,7 @@ class MainActivity : ComponentActivity() {
     private var chop by mutableStateOf(emptyList<Segment>())
     private var chopKeep by mutableStateOf(emptyList<Boolean>())
     private var loadingEdit by mutableStateOf(false)
+    private var exportStatus by mutableStateOf<String?>(null)
 
     // Step 2: consent result → foreground service (PLAN.md §4.3).
     private val projectionLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -109,6 +114,17 @@ class MainActivity : ComponentActivity() {
         } else {
             CaptureService.reportError("Capture wasn't allowed. Tap REC and choose to share the entire screen.")
         }
+    }
+
+    // M4: the sample folder (SAF). The permission is kept across restarts.
+    private val folderLauncher = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        runCatching { contentResolver.takePersistableUriPermission(uri, flags) }
+        val name = Exporter.folderName(this, uri) ?: uri.lastPathSegment
+        settings = settings.copy(exportTreeUri = uri.toString(), exportFolderName = name)
+        settingsStore.save(settings)
+        exportStatus = "Folder set: $name"
     }
 
     // Step 1: runtime permissions before asking for projection consent.
@@ -240,6 +256,13 @@ class MainActivity : ComponentActivity() {
                     onChopKeep = { i, keep ->
                         chopKeep = chopKeep.mapIndexed { idx, v -> if (idx == i) keep else v }
                     },
+                    export = ExportUi(
+                        format = settings.exportFormat,
+                        mono = settings.exportMono,
+                        folderName = settings.exportFolderName,
+                        pattern = settings.namingPattern,
+                        status = exportStatus,
+                    ),
                     actions = editorActions(),
                 )
             }
@@ -248,6 +271,12 @@ class MainActivity : ComponentActivity() {
 
     private fun editorActions() = EditorActions(
         onPreview = { preview(false) },
+        onExportFormat = { f -> settings = settings.copy(exportFormat = f); settingsStore.save(settings) },
+        onExportMono = { m -> settings = settings.copy(exportMono = m); settingsStore.save(settings) },
+        onPattern = { p -> settings = settings.copy(namingPattern = p); settingsStore.save(settings) },
+        onPickFolder = { folderLauncher.launch(null) },
+        onExport = ::exportTake,
+        onExportChops = ::exportChops,
         onLoop = { preview(true) },
         onStop = {
             player.stop()
@@ -560,6 +589,75 @@ class MainActivity : ComponentActivity() {
             } else {
                 editStatus = "Save failed: ${err.message}"
             }
+        }
+    }
+
+    // ---- export ----
+
+    private fun exportTree(): Uri? = settings.exportTreeUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+
+    private fun exportTake() {
+        val d = editData ?: return
+        val info = editInfo ?: return
+        val tree = exportTree()
+        if (tree == null) {
+            exportStatus = "Pick a folder first."
+            return
+        }
+        val base = editFile?.nameWithoutExtension ?: "take"
+        val name = WavExport.name(settings.namingPattern, base, editNote, 1, WavExport.dateStamp()) + ".wav"
+        exportStatus = "Exporting…"
+        lifecycleScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                Exporter.write(this@MainActivity, tree, name) { tmp ->
+                    WavExport.write(
+                        tmp, d, info.channels, info.sampleRate,
+                        settings.exportFormat, settings.exportMono,
+                    )
+                }
+            }
+            exportStatus = res.fold({ "Exported $it" }, { "Export failed: ${it.message}" })
+        }
+    }
+
+    private fun exportChops() {
+        val d = editData ?: return
+        val info = editInfo ?: return
+        val tree = exportTree()
+        if (tree == null) {
+            exportStatus = "Pick a folder first."
+            return
+        }
+        val kept = chop.filterIndexed { i, _ -> chopKeep.getOrElse(i) { true } }
+        if (kept.isEmpty()) return
+        val base = editFile?.nameWithoutExtension ?: "take"
+        val stamp = WavExport.dateStamp()
+        val total = Dsp.frames(d, info.channels).toLong()
+        exportStatus = "Exporting ${kept.size} chop(s)…"
+        lifecycleScope.launch {
+            val (ok, error) = withContext(Dispatchers.IO) {
+                var written = 0
+                var firstError: String? = null
+                kept.forEachIndexed { i, seg ->
+                    val start = seg.startFrame.coerceIn(0, total)
+                    val end = seg.endFrame.coerceIn(start, total)
+                    if (end <= start) return@forEachIndexed
+                    val slice = d.copyOfRange(
+                        (start * info.channels).toInt(),
+                        (end * info.channels).toInt(),
+                    )
+                    val name = WavExport.name(settings.namingPattern, base, editNote, i + 1, stamp) + ".wav"
+                    val res = Exporter.write(this@MainActivity, tree, name) { tmp ->
+                        WavExport.write(
+                            tmp, slice, info.channels, info.sampleRate,
+                            settings.exportFormat, settings.exportMono,
+                        )
+                    }
+                    if (res.isSuccess) written++ else firstError = firstError ?: res.exceptionOrNull()?.message
+                }
+                written to firstError
+            }
+            exportStatus = if (error != null) "Exported $ok, failed: $error" else "Exported $ok chop(s)"
         }
     }
 

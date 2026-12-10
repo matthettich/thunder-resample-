@@ -7,8 +7,8 @@
 - M1 capture proof: done, verified on the Z Fold 8 (9 Dec). Capture works; MIRROR stays off by default.
 - M2 recorder UX: built, in review (`m2-recorder`). Needs a device test: GRAB, threshold trigger, notification GRAB.
 - M3 editor + chop: built, in review (`m3-editor`, stacked on `m2-recorder`). Needs a device test: trim/fade/normalize, auto-chop.
-- M4 export: in progress (`m4-export`).
-- M5 polish + Fold: next.
+- M4 export: built, in review (`m4-export`, stacked on `m3-editor`).
+- M5 polish + Fold: in progress.
 
 ## What exists
 - `capture/CaptureService` (foreground, type mediaProjection, startForeground → getMediaProjection order, projection onStop handled, notification **GRAB** + **Stop** actions)
@@ -30,8 +30,15 @@
 4. **DETECT NOTE** on a held bass note. Is the note name right?
 5. **SAVE**, go back to RECORDER, play the take. Does it match what you edited? (RELOAD must undo everything.)
 
+## M4 what to check on the phone
+1. In EDITOR, **CHOOSE** the folder Thunder Plus loads samples from, then **EXPORT WAV**. Load the file in Thunder Plus. Right pitch, no clicks, both channels?
+2. Export the same take as **16** and as **32F**, and once with **MONO**. Do all three load?
+3. Export again with **MONO**. Is the level close to the stereo file, and the image centre (we average the channels, see DECISIONS)?
+4. Auto-chop a riff, then **EXPORT n CHOP(S)**. One WAV per kept chop, named by the pattern?
+5. Set the pattern to `{name}_{note}_{n}`, detect a note, export. Is the file called e.g. `bass_C2_01.wav`?
+
 ## Next
-- M4 export, then M5 polish + Settings screen.
+- M5 polish + Settings screen.
 
 ## Blockers / ESCALATE
 Nothing escalated. Open questions for Matt, not blockers:

@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,13 +24,30 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
+import xyz.matthettich.resample.audio.SampleFormat
 import xyz.matthettich.resample.audio.Segment
 import xyz.matthettich.resample.audio.Waveform
+
+/** Export settings shown in the editor (PLAN.md §2, Export). */
+data class ExportUi(
+    val format: SampleFormat,
+    val mono: Boolean,
+    val folderName: String?,
+    val pattern: String,
+    val status: String?,
+)
 
 /** Callbacks for the editor's buttons; kept in one class so the screen stays readable. */
 data class EditorActions(
     val onPreview: () -> Unit,
+    val onExportFormat: (SampleFormat) -> Unit,
+    val onExportMono: (Boolean) -> Unit,
+    val onPattern: (String) -> Unit,
+    val onPickFolder: () -> Unit,
+    val onExport: () -> Unit,
+    val onExportChops: () -> Unit,
     val onLoop: () -> Unit,
     val onStop: () -> Unit,
     val onTrim: () -> Unit,
@@ -76,6 +94,7 @@ fun EditorScreen(
     chop: List<Segment>,
     chopKeep: List<Boolean>,
     onChopKeep: (Int, Boolean) -> Unit,
+    export: ExportUi,
     actions: EditorActions,
     modifier: Modifier = Modifier,
 ) {
@@ -265,6 +284,64 @@ fun EditorScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             SkinButton("DETECT NOTE", Modifier.weight(1f)) { actions.onDetectNote() }
             SkinButton("NAME WITH NOTE", Modifier.weight(1f), enabled = note != null) { actions.onRenameNote() }
+        }
+
+        Spacer(Modifier.height(16.dp))
+        SectionLabel("Export")
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("FOLDER", style = MaterialTheme.typography.labelMedium, color = Skin.ink2)
+                Text(export.folderName ?: "not set", style = MaterialTheme.typography.bodySmall, maxLines = 1)
+            }
+            SkinButton("CHOOSE", onClick = actions.onPickFolder)
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            SampleFormat.values().forEach { f ->
+                SkinButton(
+                    when (f) {
+                        SampleFormat.PCM16 -> "16"
+                        SampleFormat.PCM24 -> "24"
+                        SampleFormat.FLOAT32 -> "32F"
+                    },
+                    Modifier.weight(1f),
+                    fill = if (export.format == f) Skin.green else Skin.panel,
+                    textColor = if (export.format == f) Skin.on else Skin.ink,
+                ) { actions.onExportFormat(f) }
+            }
+            SkinButton(
+                "MONO",
+                Modifier.weight(1f),
+                fill = if (export.mono) Skin.green else Skin.panel,
+                textColor = if (export.mono) Skin.on else Skin.ink,
+            ) { actions.onExportMono(!export.mono) }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text("NAME PATTERN · {name} {note} {n} {date}", style = MaterialTheme.typography.labelMedium, color = Skin.ink2)
+        BasicTextField(
+            value = export.pattern,
+            onValueChange = actions.onPattern,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium.merge(TextStyle(color = Skin.ink)),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(Skin.pink),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp)
+                .background(Skin.panel)
+                .border(1.dp, Skin.ink)
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            SkinButton("EXPORT WAV", Modifier.weight(1f), fill = Skin.pink) { actions.onExport() }
+            SkinButton(
+                "EXPORT ${chopKeep.count { it }} CHOP(S)",
+                Modifier.weight(1f),
+                enabled = chop.isNotEmpty() && chopKeep.any { it },
+            ) { actions.onExportChops() }
+        }
+        if (export.status != null) {
+            Text(export.status, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
         }
 
         Spacer(Modifier.height(16.dp))
