@@ -7,7 +7,9 @@ import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
 import android.media.projection.MediaProjection
 import android.os.Process
+import xyz.matthettich.resample.audio.RetroBuffer
 import xyz.matthettich.resample.audio.RingBuffer
+import xyz.matthettich.resample.audio.Trigger
 import xyz.matthettich.resample.audio.WavWriter
 import java.io.File
 import kotlin.math.abs
@@ -22,6 +24,10 @@ class CaptureEngine(
     private val projection: MediaProjection,
     private val outFile: File,
     private val force16Bit: Boolean = false,
+    /** Seconds kept for GRAB; the buffer is preallocated once, on the calling thread. */
+    grabSeconds: Int = 60,
+    /** Threshold gate in trigger mode, or null for plain REC. */
+    val trigger: Trigger? = null,
 ) {
     companion object {
         const val SAMPLE_RATE = 48000
@@ -51,6 +57,8 @@ class CaptureEngine(
     private var writerThread: Thread? = null
     // 4 s of headroom for the disk thread.
     private val ring = RingBuffer(SAMPLE_RATE * CHANNELS * 4)
+    // GRAB window (PLAN.md §2). Written by the capture thread, read by a GRAB thread.
+    private val retro = RetroBuffer(grabSeconds.coerceIn(1, 120) * SAMPLE_RATE, CHANNELS)
 
     /** Throws IllegalStateException with a readable message if capture can't start. */
     fun start() {
@@ -75,6 +83,8 @@ class CaptureEngine(
 
     fun stop() {
         if (!running && record == null) return
+        // Ends an open trigger hit; safe to call twice (close() clears its own flag).
+        trigger?.close()
         running = false
         try { record?.stop() } catch (_: IllegalStateException) { }
         captureThread?.join(1000)
@@ -144,10 +154,20 @@ class CaptureEngine(
             if (pl >= 0.999f || pr >= 0.999f) clipped = true
             val frames = n / CHANNELS
             silentFrames = if (pl == 0f && pr == 0f) silentFrames + frames else 0
+            retro.write(fbuf, 0, n)
             if (ring.write(fbuf, 0, n) < n) overruns++
+            trigger?.process(m, frames)
             framesCaptured += frames
         }
     }
+
+    /**
+     * Copies up to [frames] of the newest audio into [dst] for GRAB.
+     * Allocation-free, so it is safe to call while the capture thread runs.
+     */
+    fun copyRetro(frames: Int, dst: FloatArray): Int = retro.copyLast(frames, dst)
+
+    fun retroAvailableFrames(): Int = retro.availableFrames()
 
     private fun writerLoop(writer: WavWriter) {
         val buf = FloatArray(BLOCK_FRAMES * CHANNELS * 8)
