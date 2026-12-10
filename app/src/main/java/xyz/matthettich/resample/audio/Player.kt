@@ -119,10 +119,17 @@ class Player {
                 }
             }
             if (playing && !repeat) {
-                // stop() plays out what's buffered; wait for the head to reach the end.
+                // AudioTrack resets its playback head to zero in stop(), so progress() cannot
+                // say when the queue has played out (polling it always waited the full 2 s).
+                // Wait for the queued audio instead, then stop.
+                val queued = if (t.bufferSizeInFrames > 0) t.bufferSizeInFrames else 0
+                var waitMs = minOf(500L, queued * 1000L / sampleRate.coerceAtLeast(1))
+                while (waitMs > 0 && playing) {
+                    val step = minOf(20L, waitMs)
+                    Thread.sleep(step)
+                    waitMs -= step
+                }
                 t.stop()
-                val end = System.currentTimeMillis() + 2000
-                while (playing && progress() < 0.999f && System.currentTimeMillis() < end) Thread.sleep(20)
             }
         } catch (_: IllegalStateException) {
             // Released by stop(); nothing to report.

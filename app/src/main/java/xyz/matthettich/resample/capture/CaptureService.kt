@@ -110,6 +110,10 @@ class CaptureService : Service() {
     private var grabSeconds = 60
     private var grabInFlight = false
     private val handler = Handler(Looper.getMainLooper())
+    // Main-thread only: this session is over. It blocks a second finish() (the projection's
+    // onStop, a repeat STOP) and any START that would race the stop thread. The service is
+    // stopped at the end of the teardown, so a new REC always gets a new instance.
+    private var finished = false
 
     private val projectionCallback = object : MediaProjection.Callback() {
         // The user stopped sharing from the status-bar chip, or the system revoked it.
@@ -167,6 +171,25 @@ class CaptureService : Service() {
             _state.value = _state.value.copy(status = CaptureStatus.RECORDING, message = null)
             return
         }
+        if (finished) {
+            // The stop thread is still closing the take. Starting now would fight it for the
+            // projection and the service. REC stays disabled until the stop ends, so this is
+            // only a guard.
+            _state.value = _state.value.copy(
+                status = CaptureStatus.ERROR,
+                message = "Still closing the last take. Tap REC again in a moment.",
+            )
+            // A service started with startForegroundService must post its notification
+            // within 5 s, even on a path that stops at once.
+            ServiceCompat.startForeground(
+                this,
+                NOTIFICATION_ID,
+                buildNotification(),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION,
+            )
+            stopSelf()
+            return
+        }
         // 1) Become a foreground service of type mediaProjection first…
         ServiceCompat.startForeground(
             this,
@@ -177,7 +200,7 @@ class CaptureService : Service() {
         val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
         val data = IntentCompat.getParcelableExtra(intent, EXTRA_DATA, Intent::class.java)
         if (data == null) {
-            fail("Missing screen-capture consent")
+            finish("Missing screen-capture consent")
             return
         }
         try {
@@ -210,7 +233,10 @@ class CaptureService : Service() {
                 null
             }
             val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-            val file = File(takesDir(this), "take_$stamp.wav")
+            val dir = takesDir(this)
+            // Stop then REC inside one second would reuse the previous name, and WavWriter
+            // truncates on open. GRAB and chop names are resolved the same way.
+            val file = File(dir, WavExport.uniqueName("take_$stamp.wav", dir.list()?.toSet().orEmpty()))
             val e = CaptureEngine(
                 p, file,
                 force16Bit = intent.getBooleanExtra(EXTRA_16BIT, false),
@@ -228,13 +254,14 @@ class CaptureService : Service() {
                     (if (useMirror) "on" else "off"),
                 triggerMode = triggerMode,
                 grabSeconds = grabSeconds,
+                recordingTake = file,
                 lastTake = _state.value.lastTake,
                 grabs = _state.value.grabs,
             )
             updateNotification()
             handler.post(poller)
         } catch (e: Exception) {
-            fail(e.message ?: e.toString())
+            finish(e.message ?: e.toString())
         }
     }
 
@@ -282,31 +309,49 @@ class CaptureService : Service() {
         }, "resample-grab").start()
     }
 
-    private fun fail(message: String) {
-        reportError(message)
-        teardown()
-    }
-
-    /** Stops cleanly; the WAV is closed (header patched) before the state flips to IDLE. */
+    /**
+     * Stops cleanly; the WAV is closed (header patched) before the state flips to IDLE.
+     * [CaptureEngine.stop] joins its two threads and can take up to 4 s, so the stop runs on
+     * its own thread: on the main thread it would freeze the UI and risk an ANR.
+     */
     private fun finish(error: String?, note: String? = null) {
+        // One report per session: a second call must not replace the error (or the take) that
+        // the first one reported.
+        if (finished) return
+        finished = true
         val file = takeFile
         val stopped = engine
         val trigger = stopped?.trigger
-        // engine.stop() joins the writer, so the file and the trigger marks are final here.
-        teardown()
-        // A failure inside stop() (a stuck capture thread) reaches the UI only this way.
-        val failure = error ?: stopped?.error
-        _state.value = _state.value.copy(
-            status = if (failure == null) CaptureStatus.IDLE else CaptureStatus.ERROR,
-            meterL = 0f,
-            meterR = 0f,
-            triggerActive = false,
-            lastTake = file ?: _state.value.lastTake,
-            message = failure ?: note,
-        )
-        if (failure == null && trigger != null && file != null && trigger.count > 0) {
-            splitTrigger(file, trigger)
-        }
+        handler.removeCallbacks(poller)
+        // No GRAB can start from here on: onStartCommand only grabs while engine != null.
+        engine = null
+        takeFile = null
+        Thread({
+            // Joins the capture and writer threads, so the file and the trigger marks are
+            // final once this returns.
+            stopped?.stop()
+            // A failure inside stop() (a stuck capture thread) reaches the UI only this way.
+            val failure = error ?: stopped?.error
+            handler.post {
+                release()
+                _state.value = _state.value.copy(
+                    status = if (failure == null) CaptureStatus.IDLE else CaptureStatus.ERROR,
+                    meterL = 0f,
+                    meterR = 0f,
+                    triggerActive = false,
+                    // These count the session that just ended; kept, the recorder would show
+                    // "disk fell behind" and the silence hint while idle.
+                    overruns = 0,
+                    silentMs = 0,
+                    recordingTake = null,
+                    lastTake = file ?: _state.value.lastTake,
+                    message = failure ?: note,
+                )
+                if (failure == null && trigger != null && file != null && trigger.count > 0) {
+                    splitTrigger(file, trigger)
+                }
+            }
+        }, "resample-stop").start()
     }
 
     /** Cuts each trigger hit into its own take, off the main thread. */
@@ -341,11 +386,8 @@ class CaptureService : Service() {
         }, "resample-split").start()
     }
 
-    private fun teardown() {
-        handler.removeCallbacks(poller)
-        engine?.stop()
-        engine = null
-        takeFile = null
+    /** Frees the projection, the mirror and the notification. Safe off the main thread. */
+    private fun release() {
         mirror?.release()
         mirror = null
         mirrorReader?.close()
@@ -355,12 +397,13 @@ class CaptureService : Service() {
             it.stop()
         }
         projection = null
-        grabInFlight = false
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     override fun onDestroy() {
+        // The stop thread keeps writing after the service object is gone; the process stays
+        // alive while it runs, so the take still gets its header patched.
         if (engine != null) finish(null)
         super.onDestroy()
     }

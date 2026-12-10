@@ -11,6 +11,7 @@
 - M5 polish + Fold: **merged to main** (Settings screen, two-pane layout).
 - Layout fixes from the emulator pass: merged to main.
 - Export through the SAF picker (24-bit, MONO, 32F, chopped set) checked in an emulator: fixed a name clash and a folder label.
+- M6 fixes: stop off the main thread, the recording take hidden, unique REC names, error kept, playback end, stale hints (10 Dec).
 - Next: M6 review, audio-thread audit, signed release build (Claude).
 
 CI on `main` is green and the rolling `test-build` release carries the merged APK.
@@ -103,6 +104,25 @@ Fixed:
 Still open: Stop can block the UI up to 4 s if a capture thread hangs; the take being recorded can be deleted; MainActivity (800 lines) should be split.
 
 Device checks for this build: play a take from the list (playhead moves, end isn't clipped); LOOP preview playhead wraps; OUT −10 ms moves left; trigger mode ignores a single short click; chop the same take twice (both sets kept).
+
+## M6 fixes: stop, recording take, names, playback end (10 Dec)
+Fixed:
+1. **Stop no longer blocks the UI.** The stop work, including both thread joins (up to 4 s), runs on a `resample-stop` thread. The state update and the trigger split follow on the main thread. A START that races the stop is refused until the service is gone. `session`, `stopping` and `finishReported` became one flag, `finished`.
+2. **A second `finish()` cannot overwrite an error.** The projection's `onStop` used to run `finish(null, "Screen sharing stopped…")` after a failure, which set the status back to IDLE and replaced the real error. Only the first `finish()` now reports.
+3. **The take that is recording is hidden from the library.** `CaptureState.recordingTake` carries the master file and `refreshTakes()` drops it. A GRAB during a session used to list the half-written take, and deleting it lost the recording without a message.
+4. **A new REC gets a unique name.** `take_<second>.wav` goes through `WavExport.uniqueName`, so stop then REC inside one second cannot truncate the previous take.
+5. **Playback ends when the sound ends.** `Player` waited for `progress()` to reach the end after `stop()`, but `AudioTrack` resets its playback head to zero in `stop()`, so the wait always ran the full 2 s. It now waits for the queued audio (`bufferSizeInFrames`, at most 500 ms) and then stops.
+6. **No stale hints on idle.** `overruns` and `silentMs` reset when a session ends, so "disk fell behind" and the silence hint no longer stay on the idle screen.
+
+### What Matt should check for this build
+1. Record, tap GRAB while recording: the list shows the grab but not the take still being written. Stop: the take appears once, with its full length.
+2. Stop a long recording and keep tapping: the screen stays responsive and REC comes back when the take is closed.
+3. Stop, then tap REC again straight away, then again a second later: every take is in the list and none is cut short.
+4. Play a take from the list, then LOOP in the editor: sound, the ▶/■ button and the playhead all end together, and the last fraction of a second is not cut.
+5. Start a recording and stop screen sharing from the status-bar chip: the take is saved and playable.
+6. If a capture error shows (for example no audio arrived), it stays on screen; it must not change to "Screen sharing stopped. The take was saved."
+
+Checked here with `./gradlew testDebugUnitTest assembleDebug` (JDK 17 and SDK 35 installed locally): 99 tests, 0 failures, debug APK built. Not verified on a device: the stop thread, the hidden take and the end of playback need the checks above.
 
 ## Next
 - Claude: M6 full diff review, audio-thread audit, fixes, signed release build, updated checklist.

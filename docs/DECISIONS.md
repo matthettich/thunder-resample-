@@ -40,3 +40,7 @@
 - WavWriter converts in fixed 60 KiB pieces instead of one scratch buffer the size of the call, so a 120 s GRAB or save doesn't double its memory. (M6 review)
 - Saves, exports and chop writes work on a snapshot of the editor's samples, because the edit buttons change the live array in place. (M6 review)
 - Chops, GRABs and trigger hits never overwrite an existing take; clashing names get a set-wide `_2` marker. (M6 review)
+- The stop work (the engine joins, up to 4 s) runs on its own thread, and only the first `finish()` reports; a second call (the projection's `onStop`) used to replace a capture error with "Screen sharing stopped". (M6)
+- The master take is in `CaptureState.recordingTake` while it is written, and the library hides it: a GRAB used to list it, and deleting an open take lost the recording. (M6)
+- A REC take name is resolved with `WavExport.uniqueName`, like GRAB and chop names, so two starts in one second cannot truncate a take. (M6)
+- `Player` waits for the queued audio (`bufferSizeInFrames`, at most 500 ms) instead of polling the playback head after `stop()`, because `stop()` resets that head to zero. (M6)

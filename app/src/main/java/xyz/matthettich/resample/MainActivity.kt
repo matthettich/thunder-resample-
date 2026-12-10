@@ -428,9 +428,13 @@ class MainActivity : ComponentActivity() {
     // ---- library ----
 
     private fun refreshTakes() {
+        // The take still being written is not in the library: a GRAB during the session would
+        // otherwise list it, and deleting or editing it breaks the recording.
+        val busy = CaptureService.state.value.recordingTake
         takes = CaptureService.takesDir(this)
             .listFiles { f -> f.extension == "wav" }
             .orEmpty()
+            .filter { it != busy }
             .sortedByDescending { it.name }
             .map { f ->
                 TakeItem(f, runCatching { WavReader.info(f).durationMs }.getOrDefault(0L), f.length())

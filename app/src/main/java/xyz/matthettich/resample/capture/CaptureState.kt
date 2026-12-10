@@ -28,6 +28,8 @@ data class CaptureState(
     val grabSeconds: Int = 60,
     /** GRABs saved this session, so the list refreshes while recording. */
     val grabs: Int = 0,
+    /** The master take being written right now; the library hides it. */
+    val recordingTake: File? = null,
     val lastTake: File? = null,
     val message: String? = null,
 )
