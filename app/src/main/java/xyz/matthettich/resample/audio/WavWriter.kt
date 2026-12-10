@@ -18,7 +18,7 @@ class WavWriter(
 ) : AutoCloseable {
     private val raf = RandomAccessFile(file, "rw")
     private val headerSize: Int
-    private var scratch = ByteBuffer.allocate(64 * 1024).order(ByteOrder.LITTLE_ENDIAN)
+    private val scratch = ByteBuffer.allocate(SCRATCH_BYTES).order(ByteOrder.LITTLE_ENDIAN)
     private var dataBytes = 0L
     private var closed = false
 
@@ -32,26 +32,37 @@ class WavWriter(
         raf.write(h)
     }
 
+    /**
+     * Converts and writes in pieces of [SCRATCH_BYTES]. A whole take arrives in one call
+     * from the editor, a GRAB or an export; one buffer the size of the call would double
+     * the memory of a save (a 120 s GRAB is 46 MB of samples).
+     */
     fun write(samples: FloatArray, offset: Int, count: Int) {
         check(!closed) { "closed" }
-        val bytes = count * format.bytes
-        if (scratch.capacity() < bytes) scratch = ByteBuffer.allocate(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        scratch.clear()
-        for (i in offset until offset + count) {
-            val s = samples[i]
-            when (format) {
-                SampleFormat.FLOAT32 -> scratch.putFloat(s)
-                SampleFormat.PCM16 -> scratch.putShort(toInt(s, 32767).toShort())
-                SampleFormat.PCM24 -> {
-                    val v = toInt(s, 8388607)
-                    scratch.put((v and 0xff).toByte())
-                    scratch.put(((v shr 8) and 0xff).toByte())
-                    scratch.put(((v shr 16) and 0xff).toByte())
+        val perPiece = SCRATCH_BYTES / format.bytes
+        var pos = offset
+        val end = offset + count
+        while (pos < end) {
+            val n = minOf(perPiece, end - pos)
+            scratch.clear()
+            for (i in pos until pos + n) {
+                val s = samples[i]
+                when (format) {
+                    SampleFormat.FLOAT32 -> scratch.putFloat(s)
+                    SampleFormat.PCM16 -> scratch.putShort(toInt(s, 32767).toShort())
+                    SampleFormat.PCM24 -> {
+                        val v = toInt(s, 8388607)
+                        scratch.put((v and 0xff).toByte())
+                        scratch.put(((v shr 8) and 0xff).toByte())
+                        scratch.put(((v shr 16) and 0xff).toByte())
+                    }
                 }
             }
+            val bytes = n * format.bytes
+            raf.write(scratch.array(), 0, bytes)
+            dataBytes += bytes
+            pos += n
         }
-        raf.write(scratch.array(), 0, bytes)
-        dataBytes += bytes
         framesWritten = dataBytes / (format.bytes * channels)
     }
 
@@ -70,6 +81,11 @@ class WavWriter(
         updateHeader()
         closed = true
         raf.close()
+    }
+
+    private companion object {
+        // A multiple of 2, 3 and 4 bytes, so every format fills it with whole samples.
+        const val SCRATCH_BYTES = 60 * 1024
     }
 
     private fun toInt(s: Float, max: Int): Int {

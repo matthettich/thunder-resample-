@@ -103,6 +103,23 @@ Checked in the emulator with the real share sheet:
 - Screenshot: `docs/screenshots/share-chooser.png`.
 - Not covered: a real receiving app reading the shared copy (the emulator's sheet has no sampler, and Bluetooth needs a device). That is step 7b of the test list above.
 
+## M6 review of M2–M5 (Claude, 10 Dec)
+Fixed:
+1. **Library playback playhead and ending** (regression from M3): playing a take from the list no longer set its length, so the playhead stuck and the end could be clipped. The loop preview's playhead also stuck at the end after the first pass.
+2. **Editor −10 ms / +10 ms moved OUT the wrong way.**
+3. **Trigger's click filter never fired**: the 100 ms pre-roll counted toward the 20 ms minimum.
+4. **Full-window GRAB race**: the oldest frames could be overwritten mid-copy. A 100 ms guard fixes it.
+5. **Overlapping exports shared one temp file**; a failed copy now also removes the empty file from the sample folder.
+6. **Re-chopping a take overwrote the first chop set**, and two GRABs in one second overwrote each other.
+7. **Save/export could write a half-edited mix** if an edit was tapped while it ran.
+8. **WavWriter doubled memory** on big writes.
+9. TONE could crash the app if the device refused its audio track (Claude's M1 code).
+10. A date test failed outside UTC.
+
+Still open: Stop can block the UI up to 4 s if a capture thread hangs; the take being recorded can be deleted; MainActivity (800 lines) should be split.
+
+Device checks for this build: play a take from the list (playhead moves, end isn't clipped); LOOP preview playhead wraps; OUT −10 ms moves left; trigger mode ignores a single short click; chop the same take twice (both sets kept).
+
 ## Next
 - Claude: M6 full diff review, audio-thread audit, fixes, signed release build, updated checklist.
 - Process note: this session had no GitHub credentials, so the four milestone branches were merged into `main` with merge commits instead of PR pages. Branch names: `m2-recorder`, `m3-editor`, `m4-export`, `m5-polish`.

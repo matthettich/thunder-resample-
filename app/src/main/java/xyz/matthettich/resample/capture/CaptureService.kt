@@ -28,6 +28,7 @@ import xyz.matthettich.resample.R
 import xyz.matthettich.resample.audio.Levels
 import xyz.matthettich.resample.audio.Segmenter
 import xyz.matthettich.resample.audio.Trigger
+import xyz.matthettich.resample.audio.WavExport
 import xyz.matthettich.resample.audio.WavWriter
 import java.io.File
 import java.text.SimpleDateFormat
@@ -258,7 +259,9 @@ class CaptureService : Service() {
                     message = "Nothing to grab yet."
                 } else {
                     val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-                    val f = File(takesDir(this), "take_${stamp}_grab.wav")
+                    val dir = takesDir(this)
+                    // Second-resolution stamps collide on quick double grabs; never overwrite.
+                    val f = File(dir, WavExport.uniqueName("take_${stamp}_grab.wav", dir.list()?.toSet().orEmpty()))
                     WavWriter(f, rate, CaptureEngine.CHANNELS).use { it.write(buf, 0, n) }
                     file = f
                     message = "Grabbed ${"%.1f".format(n / CaptureEngine.CHANNELS.toFloat() / rate)} s"
@@ -312,9 +315,13 @@ class CaptureService : Service() {
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         Thread({
             val written = try {
-                Segmenter.split(master, segments, takesDir(this)) { i ->
-                    "take_${stamp}_${"%02d".format(i + 1)}.wav"
-                }
+                val dir = takesDir(this)
+                // Resolve as a set so existing takes are never overwritten.
+                val names = WavExport.uniqueSet(
+                    segments.indices.map { i -> "take_${stamp}_${"%02d".format(i + 1)}.wav" },
+                    dir.list()?.toSet().orEmpty(),
+                )
+                Segmenter.split(master, segments, dir) { i -> names[i] }
             } catch (_: Exception) {
                 emptyList()
             }

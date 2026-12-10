@@ -7,16 +7,20 @@ import java.util.concurrent.atomic.AtomicLong
  *
  * The capture thread only copies samples in with [write]; a GRAB copies them out from
  * another thread. Nothing is allocated or locked here, so the audio loop stays clean.
- * When the buffer is full the oldest samples are overwritten in place: a GRAB that runs
- * longer than the whole window could see its oldest samples change, but copying 120 s
- * takes a few milliseconds, so that cannot happen in practice.
+ *
+ * The store is [guardFrames] longer than the window a GRAB may read. Without that slack
+ * the oldest frame of a full-window GRAB is exactly where the capture thread writes
+ * next, and a block landing mid-copy puts new audio at the start of the grab. With it,
+ * the writer needs [guardFrames] of audio (100 ms by default) to reach the copied
+ * region, and copying the largest window takes far less than that.
  */
-class RetroBuffer(frames: Int, private val channels: Int) {
+class RetroBuffer(frames: Int, private val channels: Int, guardFrames: Int = 4800) {
     private val capacity = maxOf(1, frames)
-    private val data = FloatArray(capacity * channels)
+    private val size = capacity + maxOf(0, guardFrames)
+    private val data = FloatArray(size * channels)
     private val writePos = AtomicLong(0)
 
-    /** Frames that can still be grabbed (0 until the buffer first fills). */
+    /** Frames that can be grabbed right now (grows until the window is full). */
     fun availableFrames(): Int {
         val w = writePos.get()
         return if (w >= capacity) capacity else w.toInt()
@@ -24,22 +28,22 @@ class RetroBuffer(frames: Int, private val channels: Int) {
 
     fun framesWritten(): Long = writePos.get()
 
-    /** Writes [count] interleaved samples, keeping only the newest [capacity] frames. */
+    /** Writes [count] interleaved samples, keeping only the newest frames. */
     fun write(src: FloatArray, offset: Int, count: Int) {
         if (count <= 0 || channels <= 0) return
         var frames = count / channels
         if (frames <= 0) return
         var srcIndex = offset
         var w = writePos.get()
-        if (frames > capacity) {
-            // A block bigger than the window: drop the oldest part, keep the tail.
-            val drop = frames - capacity
+        if (frames > size) {
+            // A block bigger than the store: drop the oldest part, keep the tail.
+            val drop = frames - size
             srcIndex += drop * channels
-            frames = capacity
+            frames = size
             w += drop
         }
-        val dstFrame = (w % capacity).toInt()
-        val first = minOf(frames, capacity - dstFrame)
+        val dstFrame = (w % size).toInt()
+        val first = minOf(frames, size - dstFrame)
         System.arraycopy(src, srcIndex, data, dstFrame * channels, first * channels)
         val rest = frames - first
         if (rest > 0) System.arraycopy(src, srcIndex + first * channels, data, 0, rest * channels)
@@ -58,8 +62,8 @@ class RetroBuffer(frames: Int, private val channels: Int) {
         if (n <= 0) return 0
         val samples = n * channels
         require(dst.size >= samples) { "buffer too small: ${dst.size} < $samples" }
-        val startFrame = ((w - n) % capacity).toInt()
-        val first = minOf(n, capacity - startFrame)
+        val startFrame = ((w - n) % size).toInt()
+        val first = minOf(n, size - startFrame)
         System.arraycopy(data, startFrame * channels, dst, 0, first * channels)
         val rest = n - first
         if (rest > 0) System.arraycopy(data, 0, dst, first * channels, rest * channels)

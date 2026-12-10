@@ -37,3 +37,8 @@
 - A take name in the list may use two lines, then an ellipsis: at 360 dp one line hid the end of every name, so three takes looked identical. (10 Dec, emulator)
 - SHARE writes a temporary 24-bit PCM copy and shares that, not the 32F take, because some samplers reject float WAVs; channels and rate stay as recorded, so a mono take stays mono. (10 Dec)
 - The share copy has the take's name and lives in `cache/share/`; a new share deletes the old copy first, so the cache holds one copy and cannot fill the disk. (10 Dec)
+- The trigger's 20 ms minimum measures only the loud part of a hit; counting the pre-roll let every click through. (M6 review)
+- The retro buffer keeps a 100 ms guard past the GRAB window, so a full-window GRAB can't read audio the capture thread is writing over. (M6 review)
+- WavWriter converts in fixed 60 KiB pieces instead of one scratch buffer the size of the call, so a 120 s GRAB or save doesn't double its memory. (M6 review)
+- Saves, exports and chop writes work on a snapshot of the editor's samples, because the edit buttons change the live array in place. (M6 review)
+- Chops, GRABs and trigger hits never overwrite an existing take; clashing names get a set-wide `_2` marker. (M6 review)
