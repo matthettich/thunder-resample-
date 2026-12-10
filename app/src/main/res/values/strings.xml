@@ -4,4 +4,7 @@
     <string name="recording">Recording device audio</string>
     <string name="recording_detail">Thunder Resample is capturing what your apps play</string>
     <string name="stop">Stop</string>
+    <string name="grab">Grab</string>
+    <string name="grab_detail">Tap GRAB to save the last %1$d s</string>
+    <string name="armed_detail">Armed · %1$d hit(s)</string>
 </resources>

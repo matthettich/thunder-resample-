@@ -17,10 +17,28 @@ object WavReader {
         val bytes = ByteArray(count * info.format.bytes)
         raf.seek(dataOffset)
         raf.readFully(bytes)
+        info to decode(info.format, bytes, count)
+    }
+
+    /** Frames [startFrame, endFrame) as interleaved floats; used by trigger-mode splitting. */
+    fun readRange(file: File, startFrame: Long, endFrame: Long): Pair<WavInfo, FloatArray> =
+        RandomAccessFile(file, "r").use { raf ->
+            val (info, dataOffset) = parse(raf)
+            val from = startFrame.coerceIn(0, info.frames)
+            val to = endFrame.coerceIn(from, info.frames)
+            val frames = to - from
+            val samples = (frames * info.channels).toInt()
+            val bytes = ByteArray(samples * info.format.bytes)
+            raf.seek(dataOffset + from * info.channels * info.format.bytes)
+            raf.readFully(bytes)
+            info to decode(info.format, bytes, samples)
+        }
+
+    private fun decode(format: SampleFormat, bytes: ByteArray, samples: Int): FloatArray {
         val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        val out = FloatArray(count)
-        for (i in 0 until count) {
-            out[i] = when (info.format) {
+        val out = FloatArray(samples)
+        for (i in 0 until samples) {
+            out[i] = when (format) {
                 SampleFormat.FLOAT32 -> bb.float
                 SampleFormat.PCM16 -> bb.short / 32768f
                 SampleFormat.PCM24 -> {
@@ -31,7 +49,7 @@ object WavReader {
                 }
             }
         }
-        info to out
+        return out
     }
 
     private fun parse(raf: RandomAccessFile): Pair<WavInfo, Long> {

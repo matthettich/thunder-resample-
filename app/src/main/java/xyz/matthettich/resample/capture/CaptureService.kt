@@ -26,6 +26,9 @@ import kotlinx.coroutines.flow.StateFlow
 import xyz.matthettich.resample.MainActivity
 import xyz.matthettich.resample.R
 import xyz.matthettich.resample.audio.Levels
+import xyz.matthettich.resample.audio.Segmenter
+import xyz.matthettich.resample.audio.Trigger
+import xyz.matthettich.resample.audio.WavWriter
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -34,16 +37,24 @@ import java.util.Locale
 /**
  * Foreground service (type mediaProjection) that owns the MediaProjection and the
  * [CaptureEngine]. Order matters on Android 14+: startForeground() BEFORE getMediaProjection().
+ *
+ * Also owns the two things the capture thread must not do itself: GRAB copies (file I/O)
+ * and cutting trigger-mode hits out of the continuous take.
  */
 class CaptureService : Service() {
 
     companion object {
         private const val ACTION_START = "xyz.matthettich.resample.START"
         private const val ACTION_STOP = "xyz.matthettich.resample.STOP"
+        private const val ACTION_GRAB = "xyz.matthettich.resample.GRAB"
         private const val EXTRA_RESULT_CODE = "resultCode"
         private const val EXTRA_DATA = "data"
         private const val EXTRA_16BIT = "force16"
         private const val EXTRA_MIRROR = "mirror"
+        private const val EXTRA_TRIGGER = "trigger"
+        private const val EXTRA_THRESHOLD_DB = "thresholdDb"
+        private const val EXTRA_HOLD_MS = "holdMs"
+        private const val EXTRA_GRAB_SECONDS = "grabSeconds"
         private const val CHANNEL_ID = "capture"
         private const val NOTIFICATION_ID = 1
         private const val POLL_MS = 50L
@@ -62,11 +73,24 @@ class CaptureService : Service() {
                 .putExtra(EXTRA_DATA, data)
                 .putExtra(EXTRA_16BIT, options.force16Bit)
                 .putExtra(EXTRA_MIRROR, options.mirrorDisplay)
+                .putExtra(EXTRA_TRIGGER, options.triggerMode)
+                .putExtra(EXTRA_THRESHOLD_DB, options.thresholdDb)
+                .putExtra(EXTRA_HOLD_MS, options.holdMs)
+                .putExtra(EXTRA_GRAB_SECONDS, options.grabSeconds)
             ContextCompat.startForegroundService(context, i)
         }
 
         fun stop(context: Context) {
             context.startService(Intent(context, CaptureService::class.java).setAction(ACTION_STOP))
+        }
+
+        /** Saves the retro buffer as a new take. Used by the GRAB button and the notification. */
+        fun grab(context: Context) {
+            try {
+                context.startService(Intent(context, CaptureService::class.java).setAction(ACTION_GRAB))
+            } catch (_: IllegalStateException) {
+                // Service is gone (capture already stopped); nothing to grab.
+            }
         }
 
         internal fun reportError(message: String) {
@@ -80,6 +104,10 @@ class CaptureService : Service() {
     private var mirror: VirtualDisplay? = null
     private var mirrorReader: ImageReader? = null
     private var startedAt = 0L
+    private var triggerMode = false
+    private var triggerHits = 0
+    private var grabSeconds = 60
+    private var grabInFlight = false
     private val handler = Handler(Looper.getMainLooper())
 
     private val projectionCallback = object : MediaProjection.Callback() {
@@ -101,6 +129,7 @@ class CaptureService : Service() {
                 finish(err)
                 return
             }
+            val t = e.trigger
             _state.value = _state.value.copy(
                 meterL = Levels.meter(pl),
                 meterR = Levels.meter(pr),
@@ -108,6 +137,8 @@ class CaptureService : Service() {
                 elapsedMs = e.framesCaptured * 1000 / e.sampleRate,
                 silentMs = e.silentFrames * 1000 / e.sampleRate,
                 overruns = e.overruns,
+                triggerActive = t?.active ?: false,
+                triggerHits = t?.count ?: triggerHits,
                 debugInfo = "reads ${e.reads} · frames ${e.framesCaptured} · max " +
                     (if (e.maxPeak == 0f) "SILENT" else "%.1f dB".format(Levels.toDb(e.maxPeak))),
             )
@@ -121,6 +152,9 @@ class CaptureService : Service() {
         when (intent?.action) {
             ACTION_START -> begin(intent)
             ACTION_STOP -> finish(null)
+            ACTION_GRAB -> {
+                if (engine != null) grab() else stopSelf()
+            }
             else -> stopSelf()
         }
         return START_NOT_STICKY
@@ -159,9 +193,25 @@ class CaptureService : Service() {
                     DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.surface, null, handler,
                 )
             }
+            triggerMode = intent.getBooleanExtra(EXTRA_TRIGGER, false)
+            grabSeconds = intent.getIntExtra(EXTRA_GRAB_SECONDS, 60).coerceIn(1, 120)
+            val trigger = if (triggerMode) {
+                Trigger(
+                    CaptureEngine.SAMPLE_RATE,
+                    thresholdDb = intent.getFloatExtra(EXTRA_THRESHOLD_DB, -50f),
+                    holdMs = intent.getIntExtra(EXTRA_HOLD_MS, 1500),
+                )
+            } else {
+                null
+            }
             val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val file = File(takesDir(this), "take_$stamp.wav")
-            val e = CaptureEngine(p, file, intent.getBooleanExtra(EXTRA_16BIT, false))
+            val e = CaptureEngine(
+                p, file,
+                force16Bit = intent.getBooleanExtra(EXTRA_16BIT, false),
+                grabSeconds = grabSeconds,
+                trigger = trigger,
+            )
             e.start()
             engine = e
             takeFile = file
@@ -171,12 +221,58 @@ class CaptureService : Service() {
                 usingFloat = e.usingFloat,
                 formatInfo = (if (e.usingFloat) "float" else "16-bit") + " · ${e.sampleRate} Hz · mirror " +
                     (if (useMirror) "on" else "off"),
+                triggerMode = triggerMode,
+                grabSeconds = grabSeconds,
                 lastTake = _state.value.lastTake,
+                grabs = _state.value.grabs,
             )
+            updateNotification()
             handler.post(poller)
         } catch (e: Exception) {
             fail(e.message ?: e.toString())
         }
+    }
+
+    /**
+     * GRAB: copies the retro buffer into its own take. Runs on its own thread because it
+     * does file I/O; the capture loop is untouched.
+     */
+    private fun grab() {
+        val e = engine ?: return
+        if (grabInFlight) return
+        grabInFlight = true
+        val seconds = grabSeconds
+        val rate = e.sampleRate
+        Thread({
+            var message: String? = null
+            var file: File? = null
+            try {
+                val frames = seconds * rate
+                val buf = FloatArray(frames * CaptureEngine.CHANNELS)
+                val n = e.copyRetro(frames, buf)
+                if (n <= 0) {
+                    message = "Nothing to grab yet."
+                } else {
+                    val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+                    val f = File(takesDir(this), "take_${stamp}_grab.wav")
+                    WavWriter(f, rate, CaptureEngine.CHANNELS).use { it.write(buf, 0, n) }
+                    file = f
+                    message = "Grabbed ${"%.1f".format(n / CaptureEngine.CHANNELS.toFloat() / rate)} s"
+                }
+            } catch (t: Exception) {
+                message = "Grab failed: ${t.message}"
+            }
+            val saved = file
+            handler.post {
+                grabInFlight = false
+                _state.value = _state.value.copy(
+                    lastTake = saved ?: _state.value.lastTake,
+                    grabs = _state.value.grabs + if (saved != null) 1 else 0,
+                    message = message,
+                )
+                updateNotification()
+            }
+        }, "resample-grab").start()
     }
 
     private fun fail(message: String) {
@@ -187,14 +283,48 @@ class CaptureService : Service() {
     /** Stops cleanly; the WAV is closed (header patched) before the state flips to IDLE. */
     private fun finish(error: String?) {
         val file = takeFile
+        val trigger = engine?.trigger
+        // engine.stop() joins the writer, so the file and the trigger marks are final here.
         teardown()
         _state.value = _state.value.copy(
             status = if (error == null) CaptureStatus.IDLE else CaptureStatus.ERROR,
             meterL = 0f,
             meterR = 0f,
+            triggerActive = false,
             lastTake = file ?: _state.value.lastTake,
             message = error,
         )
+        if (error == null && trigger != null && file != null && trigger.count > 0) {
+            splitTrigger(file, trigger)
+        }
+    }
+
+    /** Cuts each trigger hit into its own take, off the main thread. */
+    private fun splitTrigger(master: File, trigger: Trigger) {
+        val segments = trigger.segments()
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        Thread({
+            val written = try {
+                Segmenter.split(master, segments, takesDir(this)) { i ->
+                    "take_${stamp}_${"%02d".format(i + 1)}.wav"
+                }
+            } catch (_: Exception) {
+                emptyList()
+            }
+            if (written.isNotEmpty()) master.delete()
+            handler.post {
+                triggerHits = if (written.isNotEmpty()) written.size else trigger.count
+                _state.value = _state.value.copy(
+                    lastTake = written.lastOrNull() ?: _state.value.lastTake,
+                    triggerHits = triggerHits,
+                    message = if (written.isEmpty()) {
+                        "Trigger: ${trigger.count} hit(s) couldn't be cut; the full take is kept."
+                    } else {
+                        "Trigger: ${written.size} take(s)."
+                    },
+                )
+            }
+        }, "resample-split").start()
     }
 
     private fun teardown() {
@@ -211,6 +341,7 @@ class CaptureService : Service() {
             it.stop()
         }
         projection = null
+        grabInFlight = false
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -218,6 +349,12 @@ class CaptureService : Service() {
     override fun onDestroy() {
         if (engine != null) finish(null)
         super.onDestroy()
+    }
+
+    private fun updateNotification() {
+        if (engine == null) return
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.notify(NOTIFICATION_ID, buildNotification())
     }
 
     private fun buildNotification(): Notification {
@@ -233,12 +370,22 @@ class CaptureService : Service() {
         val stop = PendingIntent.getService(
             this, 1, Intent(this, CaptureService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE,
         )
+        val grab = PendingIntent.getService(
+            this, 2, Intent(this, CaptureService::class.java).setAction(ACTION_GRAB), PendingIntent.FLAG_IMMUTABLE,
+        )
+        val text = if (triggerMode) {
+            getString(R.string.armed_detail, triggerHits)
+        } else {
+            getString(R.string.grab_detail, grabSeconds)
+        }
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(getString(R.string.recording))
-            .setContentText(getString(R.string.recording_detail))
+            .setContentText(text)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .setContentIntent(open)
+            .addAction(0, getString(R.string.grab), grab)
             .addAction(0, getString(R.string.stop), stop)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
