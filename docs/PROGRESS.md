@@ -6,8 +6,8 @@
 - M0 scaffold + CI: done (Claude)
 - M1 capture proof: done, verified on the Z Fold 8 (9 Dec). Capture works; MIRROR stays off by default.
 - M2 recorder UX: built, in review (`m2-recorder`). Needs a device test: GRAB, threshold trigger, notification GRAB.
-- M3 editor + chop: in progress (`m3-editor`).
-- M4 export: next.
+- M3 editor + chop: built, in review (`m3-editor`, stacked on `m2-recorder`). Needs a device test: trim/fade/normalize, auto-chop.
+- M4 export: in progress (`m4-export`).
 - M5 polish + Fold: next.
 
 ## What exists
@@ -23,8 +23,15 @@
 3. While recording, pull the notification down and tap **GRAB** there. Same result as the in-app button.
 4. A silent synth app shows the hint that names low-latency/exclusive/AAudio settings.
 
+## M3 what to check on the phone
+1. Open a take, tap **EDIT**. Drag/tap the waveform to set IN/OUT, pinch to zoom. Does IN and OUT land where you expect?
+2. **TRIM**, then **FADE IN 50**, **NORMALIZE**. Play the selection: any clicks at the edges?
+3. **BY SILENCE** on a riff with gaps. Do the chop count and ranges look right?
+4. **DETECT NOTE** on a held bass note. Is the note name right?
+5. **SAVE**, go back to RECORDER, play the take. Does it match what you edited? (RELOAD must undo everything.)
+
 ## Next
-- M3 editor + chop, then M4 export, then M5 polish + Settings screen.
+- M4 export, then M5 polish + Settings screen.
 
 ## Blockers / ESCALATE
 Nothing escalated. Open questions for Matt, not blockers:

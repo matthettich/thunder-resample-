@@ -6,9 +6,9 @@ import android.media.AudioTrack
 import java.io.File
 
 /**
- * Plays a take through AudioTrack so float WAVs play exactly as written
- * (MediaPlayer's float WAV support varies by device). Falls back to a 16-bit track
- * if the device won't open a float one. Errors are reported, never swallowed.
+ * Plays a take, or an in-memory slice of one, through AudioTrack so float WAVs play
+ * exactly as written (MediaPlayer's float WAV support varies by device). Falls back to a
+ * 16-bit track if the device won't open a float one. Errors are reported, never swallowed.
  */
 class Player {
     @Volatile private var thread: Thread? = null
@@ -30,60 +30,105 @@ class Player {
         }
     }
 
+    /** Plays a whole take from disk. */
     fun play(file: File, onDone: (error: String?) -> Unit) {
         stop()
         playing = true
         thread = Thread({
             var error: String? = null
-            var t: AudioTrack? = null
             try {
                 val (info, data) = WavReader.readAll(file)
                 if (data.isEmpty()) throw IllegalStateException("Take is empty")
-                totalFrames = info.frames
-                val mask = if (info.channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
-                t = build(info.sampleRate, mask, AudioFormat.ENCODING_PCM_FLOAT)
-                if (t != null) {
-                    track = t
-                    t.play()
-                    var pos = 0
-                    while (playing && pos < data.size) {
-                        val n = t.write(data, pos, minOf(4096, data.size - pos), AudioTrack.WRITE_BLOCKING)
-                        if (n < 0) throw IllegalStateException("AudioTrack write error $n")
-                        pos += n
-                    }
-                } else {
-                    t = build(info.sampleRate, mask, AudioFormat.ENCODING_PCM_16BIT)
-                        ?: throw IllegalStateException("Couldn't open audio output")
-                    track = t
-                    t.play()
-                    val block = ShortArray(4096)
-                    var pos = 0
-                    while (playing && pos < data.size) {
-                        val n = minOf(block.size, data.size - pos)
-                        for (i in 0 until n) block[i] = (data[pos + i].coerceIn(-1f, 1f) * 32767f).toInt().toShort()
-                        val w = t.write(block, 0, n, AudioTrack.WRITE_BLOCKING)
-                        if (w < 0) throw IllegalStateException("AudioTrack write error $w")
-                        pos += w
-                    }
-                }
-                if (playing) {
-                    // stop() plays out what's buffered; wait for the head to reach the end.
-                    t.stop()
-                    val end = System.currentTimeMillis() + 2000
-                    while (playing && progress() < 0.999f && System.currentTimeMillis() < end) Thread.sleep(20)
-                } else {
-                    t.pause()
-                    t.flush()
-                }
+                error = stream(data, info.channels, info.sampleRate, repeat = false)
             } catch (e: Exception) {
                 error = "Playback failed: ${e.message ?: e.javaClass.simpleName}"
             } finally {
-                track = null
-                t?.release()
-                playing = false
-                onDone(error)
+                finish(error, onDone)
             }
         }, "resample-player").apply { start() }
+    }
+
+    /**
+     * Plays interleaved float samples (editor preview). [repeat] loops until [stop];
+     * otherwise playback finishes and reports.
+     */
+    fun playSamples(samples: FloatArray, channels: Int, sampleRate: Int, repeat: Boolean, onDone: (String?) -> Unit) {
+        stop()
+        playing = true
+        totalFrames = if (channels > 0) (samples.size / channels).toLong() else 0
+        thread = Thread({
+            var error: String? = null
+            try {
+                if (samples.isEmpty()) throw IllegalStateException("Nothing to play")
+                error = stream(samples, channels, sampleRate, repeat)
+            } catch (e: Exception) {
+                error = "Playback failed: ${e.message ?: e.javaClass.simpleName}"
+            } finally {
+                finish(error, onDone)
+            }
+        }, "resample-player").apply { start() }
+    }
+
+    private fun finish(error: String?, onDone: (String?) -> Unit) {
+        track = null
+        playing = false
+        onDone(error)
+    }
+
+    private fun stream(data: FloatArray, channels: Int, sampleRate: Int, repeat: Boolean): String? {
+        val mask = if (channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
+        var t = build(sampleRate, mask, AudioFormat.ENCODING_PCM_FLOAT)
+        val floatTrack = t != null
+        if (t == null) t = build(sampleRate, mask, AudioFormat.ENCODING_PCM_16BIT)
+        if (t == null) return "Couldn't open audio output"
+        track = t
+        t.play()
+        var error: String? = null
+        try {
+            var pos = 0
+            if (floatTrack) {
+                val block = 4096
+                while (playing) {
+                    val n = minOf(block, data.size - pos)
+                    val w = t.write(data, pos, n, AudioTrack.WRITE_BLOCKING)
+                    if (w < 0) return "AudioTrack write error $w"
+                    pos += w
+                    if (pos >= data.size) {
+                        if (!repeat) break
+                        pos = 0
+                    }
+                }
+            } else {
+                val block = ShortArray(4096)
+                while (playing) {
+                    val n = minOf(block.size, data.size - pos)
+                    for (i in 0 until n) block[i] = (data[pos + i].coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+                    val w = t.write(block, 0, n, AudioTrack.WRITE_BLOCKING)
+                    if (w < 0) return "AudioTrack write error $w"
+                    pos += w
+                    if (pos >= data.size) {
+                        if (!repeat) break
+                        pos = 0
+                    }
+                }
+            }
+            if (playing && !repeat) {
+                // stop() plays out what's buffered; wait for the head to reach the end.
+                t.stop()
+                val end = System.currentTimeMillis() + 2000
+                while (playing && progress() < 0.999f && System.currentTimeMillis() < end) Thread.sleep(20)
+            }
+        } catch (_: IllegalStateException) {
+            // Released by stop(); nothing to report.
+        } finally {
+            try {
+                t.pause()
+                t.flush()
+            } catch (_: IllegalStateException) {
+            }
+            t.release()
+        }
+        return error
     }
 
     fun stop() {
