@@ -1,0 +1,95 @@
+package xyz.matthettich.resample.audio
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.util.Date
+
+class WavExportTest {
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private val signal = FloatArray(2 * 500) { i -> ((i % 200) - 100) / 101f }
+
+    /** Export, read back, compare: the round trip PLAN.md M4 asks for. */
+    private fun roundTrip(format: SampleFormat, mono: Boolean, tolerance: Float) {
+        val f = tmp.newFile("export_${format.name}_$mono.wav")
+        WavExport.write(f, signal, 2, 48000, format, mono)
+        val (info, data) = WavReader.readAll(f)
+        assertEquals(format, info.format)
+        assertEquals(48000, info.sampleRate)
+        assertEquals(if (mono) 1 else 2, info.channels)
+        assertEquals(500L, info.frames)
+        val expected = if (mono) Dsp.toMono(signal, 2) else signal
+        assertEquals(expected.size, data.size)
+        for (i in expected.indices) assertEquals("sample $i", expected[i], data[i], tolerance)
+    }
+
+    @Test fun export24Stereo() = roundTrip(SampleFormat.PCM24, mono = false, tolerance = 1f / 4_000_000f)
+
+    @Test fun export16Mono() = roundTrip(SampleFormat.PCM16, mono = true, tolerance = 1f / 16_000f)
+
+    @Test fun exportFloat32Stereo() = roundTrip(SampleFormat.FLOAT32, mono = false, tolerance = 0f)
+
+    @Test fun exportFloat32Mono() = roundTrip(SampleFormat.FLOAT32, mono = true, tolerance = 0f)
+
+    @Test
+    fun monoSumHalvesThePeak() {
+        val d = floatArrayOf(1f, 0f, 0f, 1f)
+        val (out, ch) = WavExport.prepare(d, 2, mono = true)
+        assertEquals(1, ch)
+        assertArrayEquals(floatArrayOf(0.5f, 0.5f), out, 0f)
+    }
+
+    @Test
+    fun keepsChannelsWhenNotMono() {
+        val (out, ch) = WavExport.prepare(signal, 2, mono = false)
+        assertEquals(2, ch)
+        assertTrue(out === signal)
+    }
+
+    @Test
+    fun namingExpandsEveryToken() {
+        assertEquals(
+            "bass_C2_03",
+            WavExport.name("{name}_{note}_{n}", "bass", "C2", 3, "20261210_120000"),
+        )
+        assertEquals(
+            "bass_20261210_120000",
+            WavExport.name("{name}_{date}", "bass", null, 1, "20261210_120000"),
+        )
+    }
+
+    @Test
+    fun namingCollapsesAnEmptyNote() {
+        assertEquals("bass_01", WavExport.name("{name}_{note}_{n}", "bass", null, 1, "x"))
+        assertEquals("bass_01", WavExport.name("{name}_{note}_{n}", "bass", "", 1, "x"))
+    }
+
+    @Test
+    fun namingKeepsPatternsWithOnlyTheIndex() {
+        assertEquals("07", WavExport.name("{n}", "bass", null, 7, "x"))
+        assertEquals("take", WavExport.name("{name}", "take", null, 1, "x"))
+    }
+
+    @Test
+    fun namingStripsPathCharacters() {
+        val n = WavExport.name("{name}/{n}", "a:b*c?", null, 1, "x")
+        assertTrue(n, !n.contains("/") && !n.contains(":") && !n.contains("*") && !n.contains("?"))
+    }
+
+    @Test
+    fun namingFallsBackWhenEverythingIsEmpty() {
+        assertEquals("sample", WavExport.name("{note}", "x", null, 1, "x"))
+    }
+
+    @Test
+    fun dateStampIsStableForATime() {
+        val stamp = WavExport.dateStamp(Date(0))
+        assertEquals(15, stamp.length)
+        assertTrue(stamp.startsWith("1970"))
+    }
+}

@@ -1,0 +1,49 @@
+package xyz.matthettich.resample.audio
+
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Turns an in-memory take into an export WAV (PLAN.md §2, Export): bit depth, mono sum
+ * and the file-name pattern. Pure java.io, so the round trip is unit-tested on the JVM.
+ */
+object WavExport {
+
+    /** Samples and channel count as they should be written; mono sums the channels. */
+    fun prepare(data: FloatArray, channels: Int, mono: Boolean): Pair<FloatArray, Int> =
+        if (mono) Dsp.toMono(data, channels) to 1 else data to channels
+
+    fun write(
+        file: File,
+        data: FloatArray,
+        channels: Int,
+        sampleRate: Int,
+        format: SampleFormat,
+        mono: Boolean,
+    ): WavInfo {
+        val (out, ch) = prepare(data, channels, mono)
+        WavWriter(file, sampleRate, ch, format).use { w -> w.write(out, 0, out.size) }
+        return WavInfo(sampleRate, ch, format, (out.size / ch).toLong())
+    }
+
+    /**
+     * Expands a naming pattern. Tokens: `{name}`, `{note}`, `{n}`, `{date}`.
+     * Empty tokens collapse their separators, and the result is safe for both SAF and
+     * FAT file names.
+     */
+    fun name(pattern: String, name: String, note: String?, index: Int, date: String): String {
+        val filled = pattern
+            .replace("{name}", name)
+            .replace("{note}", note.orEmpty())
+            .replace("{n}", "%02d".format(index))
+            .replace("{date}", date)
+        val tidy = filled.replace(Regex("_+"), "_").trim('_', ' ', '-', '.')
+        val safe = tidy.replace(Regex("[\\\\/:*?\"<>|]"), "-").trim()
+        return if (safe.isEmpty()) "sample" else safe
+    }
+
+    fun dateStamp(date: Date = Date()): String =
+        SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(date)
+}

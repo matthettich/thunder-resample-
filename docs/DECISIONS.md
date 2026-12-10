@@ -17,3 +17,8 @@
 - Fades apply to the whole current take with a chosen duration (10/50/100/500 ms); trim first, then fade. (M3)
 - Chops are written as internal 32-bit float takes named `<base>_NN.wav` so they can be edited and exported like recordings. (M3)
 - "Name with note" renames the take to `<base>_<note>.wav` (an existing note suffix is stripped first) instead of writing note names into every save. (M3)
+- SAF export goes through `DocumentsContract` and a temp file in cache, so no `documentfile` dependency and a failed export leaves no half-written WAV in the user's folder. (M4)
+- Export bit depth defaults to 24-bit; the mono option averages the channels (a true mono sum could clip, and average keeps the level predictable). (M4)
+- A single export uses index 1 in the name pattern, so `{name}_{note}_{n}` reads `bass_C2_01.wav`. (M4)
+- Duplicate file names in the sample folder are left to the device's document provider, which renames them; we do not add our own `(2)` suffixes. (M4)
+- No sample-rate conversion: exports stay at the capture rate (48 kHz), as PLAN.md keeps 44.1 kHz out of scope. (M4)
