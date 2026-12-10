@@ -46,25 +46,33 @@ object Exporter {
     /**
      * Fills a temporary file with [fill], then copies it into a new document called
      * [fileName]. Going through a temp file keeps a failed export from leaving a
-     * half-written WAV in the user's sample folder (our writer needs a real File).
+     * half-written WAV in the user's sample folder (our writer needs a real File); if the
+     * copy itself fails, the created document is deleted again.
      */
     fun write(context: Context, tree: Uri, fileName: String, fill: (File) -> Unit): Result<String> = runCatching {
         val dir = File(context.cacheDir, "export").apply { mkdirs() }
-        val tmp = File(dir, "export.wav")
-        fill(tmp)
-        val name = WavExport.uniqueName(fileName, existingNames(context, tree))
+        // Unique per call: exports can overlap and must not share (or delete) one temp file.
+        val tmp = File.createTempFile("export", ".wav", dir)
         try {
+            fill(tmp)
+            val name = WavExport.uniqueName(fileName, existingNames(context, tree))
             val resolver = context.contentResolver
             val parentId = DocumentsContract.getTreeDocumentId(tree)
             val parent = DocumentsContract.buildDocumentUriUsingTree(tree, parentId)
             val doc = DocumentsContract.createDocument(resolver, parent, "audio/wav", name)
                 ?: throw IllegalStateException("Couldn't create $name in the folder")
-            val output = resolver.openOutputStream(doc)
-                ?: throw IllegalStateException("Couldn't write $name")
-            output.use { out -> tmp.inputStream().use { it.copyTo(out) } }
+            try {
+                val output = resolver.openOutputStream(doc)
+                    ?: throw IllegalStateException("Couldn't write $name")
+                output.use { out -> tmp.inputStream().use { it.copyTo(out) } }
+            } catch (t: Throwable) {
+                // Don't leave an empty or partial file in the user's folder.
+                runCatching { DocumentsContract.deleteDocument(resolver, doc) }
+                throw t
+            }
+            name
         } finally {
             tmp.delete()
         }
-        name
     }
 }

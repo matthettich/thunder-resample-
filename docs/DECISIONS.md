@@ -35,3 +35,8 @@
 - If the capture thread will not stop within 1 s, the AudioRecord stays open and an error is shown; releasing it under a blocked read would throw on the audio thread. (M6)
 - REC is refused under 200 MB free (about nine minutes of stereo float), checked before the consent dialog; the takes list shows each take's size and the total. (M6)
 - A take name in the list may use two lines, then an ellipsis: at 360 dp one line hid the end of every name, so three takes looked identical. (10 Dec, emulator)
+- The trigger's 20 ms minimum measures only the loud part of a hit; counting the pre-roll let every click through. (M6 review)
+- The retro buffer keeps a 100 ms guard past the GRAB window, so a full-window GRAB can't read audio the capture thread is writing over. (M6 review)
+- WavWriter converts in fixed 60 KiB pieces instead of one scratch buffer the size of the call, so a 120 s GRAB or save doesn't double its memory. (M6 review)
+- Saves, exports and chop writes work on a snapshot of the editor's samples, because the edit buttons change the live array in place. (M6 review)
+- Chops, GRABs and trigger hits never overwrite an existing take; clashing names get a set-wide `_2` marker. (M6 review)
