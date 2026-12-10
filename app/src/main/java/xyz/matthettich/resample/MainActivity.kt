@@ -14,11 +14,21 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,7 +37,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -58,7 +73,9 @@ import xyz.matthettich.resample.ui.EditorScreen
 import xyz.matthettich.resample.ui.ExportUi
 import xyz.matthettich.resample.ui.RecorderScreen
 import xyz.matthettich.resample.ui.ResampleTheme
+import xyz.matthettich.resample.ui.SettingsScreen
 import xyz.matthettich.resample.ui.Skin
+import xyz.matthettich.resample.ui.SkinButton
 import xyz.matthettich.resample.ui.TabBar
 import xyz.matthettich.resample.ui.TakeItem
 import java.io.File
@@ -68,7 +85,7 @@ import kotlin.math.log10
 
 class MainActivity : ComponentActivity() {
 
-    private enum class Screen { RECORDER, EDITOR }
+    private enum class Screen { RECORDER, EDITOR, SETTINGS }
 
     private val player = Player()
     private var settings by mutableStateOf(Settings())
@@ -83,6 +100,7 @@ class MainActivity : ComponentActivity() {
     private var playerError by mutableStateOf<String?>(null)
     private var lastSeenTake: File? = null
     private var screen by mutableStateOf(Screen.RECORDER)
+    private var showSettings by mutableStateOf(false)
 
     // Editor: the working copy lives in memory until SAVE writes it back.
     private var editFile by mutableStateOf<File?>(null)
@@ -175,6 +193,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val versionName: String by lazy {
+        runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "?" }.getOrDefault("?")
+    }
+
     @Composable
     private fun AppContent(state: CaptureState) {
         val data = editData
@@ -183,19 +205,84 @@ class MainActivity : ComponentActivity() {
         val editorWave = remember(data, editRevision) {
             data?.let { Waveform.of(it, info?.channels ?: 2, 1200) }
         }
-        Column(
+        BoxWithConstraints(
             Modifier
                 .fillMaxSize()
                 .background(Skin.paper)
                 .windowInsetsPadding(WindowInsets.safeDrawing),
         ) {
-            TabBar(
-                items = listOf("Recorder", "Editor"),
-                selected = if (screen == Screen.RECORDER) 0 else 1,
-                onSelect = { screen = if (it == 0) Screen.RECORDER else Screen.EDITOR },
+            // Unfolded Fold gets two panes: library left, editor right (PLAN.md §2, Look).
+            val wide = maxWidth >= 720.dp
+            if (wide && !showSettings) {
+                Column(Modifier.fillMaxSize()) {
+                    WideHeader("THUNDER+") { showSettings = true }
+                    Row(Modifier.fillMaxSize()) {
+                        Box(Modifier.weight(0.45f).fillMaxHeight()) { RecorderPane(state) }
+                        Box(Modifier.width(1.dp).fillMaxHeight().background(Skin.ink))
+                        Box(Modifier.weight(0.55f).fillMaxHeight()) { EditorPane(editorWave) }
+                    }
+                }
+            } else {
+                Column(Modifier.fillMaxSize()) {
+                    if (wide) {
+                        WideHeader("SETTINGS") { showSettings = false }
+                    } else {
+                        TabBar(
+                            items = listOf("Recorder", "Editor", "Settings"),
+                            selected = when (screen) {
+                                Screen.RECORDER -> 0
+                                Screen.EDITOR -> 1
+                                Screen.SETTINGS -> 2
+                            },
+                            onSelect = {
+                                screen = when (it) {
+                                    0 -> Screen.RECORDER
+                                    1 -> Screen.EDITOR
+                                    else -> Screen.SETTINGS
+                                }
+                            },
+                        )
+                    }
+                    when {
+                        wide || screen == Screen.SETTINGS -> SettingsScreen(
+                            settings = settings,
+                            onChange = { settings = it; settingsStore.save(settings) },
+                            onTone = { TestTone.play() },
+                            version = versionName,
+                        )
+                        screen == Screen.RECORDER -> RecorderPane(state)
+                        else -> EditorPane(editorWave)
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun WideHeader(action: String, onAction: () -> Unit) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(Skin.panel2)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                buildAnnotatedString {
+                    append("THUNDER")
+                    withStyle(SpanStyle(color = Skin.pink)) { append("+") }
+                    append(" RESAMPLE")
+                },
+                style = MaterialTheme.typography.titleMedium,
             )
-            when (screen) {
-                Screen.RECORDER -> RecorderScreen(
+            Spacer(Modifier.weight(1f))
+            SkinButton(action) { onAction() }
+        }
+    }
+
+    @Composable
+    private fun RecorderPane(state: CaptureState) {
+        RecorderScreen(
                     state = state,
                     takes = takes,
                     playing = playing,
@@ -210,19 +297,20 @@ class MainActivity : ComponentActivity() {
                     onPlay = ::togglePlay,
                     onShare = ::share,
                     onDelete = ::delete,
-                    onEdit = ::openEditor,
-                    options = settings.toCaptureOptions(),
-                    onTone = { TestTone.play() },
-                    onOptions = { o ->
-                        settings = settings.copy(
-                            force16Bit = o.force16Bit,
-                            mirrorDisplay = o.mirrorDisplay,
-                            triggerMode = o.triggerMode,
-                        )
-                        settingsStore.save(settings)
-                    },
-                )
-                Screen.EDITOR -> EditorScreen(
+            onEdit = ::openEditor,
+            options = settings.toCaptureOptions(),
+            onOptions = { o ->
+                settings = settings.copy(triggerMode = o.triggerMode)
+                settingsStore.save(settings)
+            },
+        )
+    }
+
+    @Composable
+    private fun EditorPane(editorWave: Waveform?) {
+        val data = editData
+        val info = editInfo
+        EditorScreen(
                     fileName = editFile?.name,
                     wave = editorWave,
                     frames = if (info != null && info.channels > 0) (data?.size ?: 0) / info.channels else 0,
@@ -263,10 +351,8 @@ class MainActivity : ComponentActivity() {
                         pattern = settings.namingPattern,
                         status = exportStatus,
                     ),
-                    actions = editorActions(),
-                )
-            }
-        }
+            actions = editorActions(),
+        )
     }
 
     private fun editorActions() = EditorActions(

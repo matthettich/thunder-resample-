@@ -8,7 +8,7 @@
 - M2 recorder UX: built, in review (`m2-recorder`). Needs a device test: GRAB, threshold trigger, notification GRAB.
 - M3 editor + chop: built, in review (`m3-editor`, stacked on `m2-recorder`). Needs a device test: trim/fade/normalize, auto-chop.
 - M4 export: built, in review (`m4-export`, stacked on `m3-editor`).
-- M5 polish + Fold: in progress.
+- M5 polish + Fold: built, in review (`m5-polish`, stacked on `m4-export`).
 
 ## What exists
 - `capture/CaptureService` (foreground, type mediaProjection, startForeground → getMediaProjection order, projection onStop handled, notification **GRAB** + **Stop** actions)
@@ -37,8 +37,15 @@
 4. Auto-chop a riff, then **EXPORT n CHOP(S)**. One WAV per kept chop, named by the pattern?
 5. Set the pattern to `{name}_{note}_{n}`, detect a note, export. Is the file called e.g. `bass_C2_01.wav`?
 
+## M5 what to check on the phone
+1. **Unfold** the Fold: recorder left, editor right. Does the editor show the take you pick on the left?
+2. **Fold** it: the three tabs (RECORDER / EDITOR / SETTINGS) still work?
+3. SETTINGS: TONE self-test records at about -12 dBFS, and 16-BIT / MIRROR are there.
+4. Start a recording, then force-stop the app or swipe it away mid-record. Reopen: is the take in the list and playable?
+5. Rotate mid-record. Recording and the meter keep going?
+
 ## Next
-- M5 polish + Settings screen.
+- Claude: M6 review, audio-thread audit, signed release build.
 
 ## Blockers / ESCALATE
 Nothing escalated. Open questions for Matt, not blockers:

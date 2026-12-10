@@ -22,3 +22,6 @@
 - A single export uses index 1 in the name pattern, so `{name}_{note}_{n}` reads `bass_C2_01.wav`. (M4)
 - Duplicate file names in the sample folder are left to the device's document provider, which renames them; we do not add our own `(2)` suffixes. (M4)
 - No sample-rate conversion: exports stay at the capture rate (48 kHz), as PLAN.md keeps 44.1 kHz out of scope. (M4)
+- TONE, 16-BIT and MIRROR moved into the SETTINGS screen; the recorder keeps only the trigger on/off switch, which is a recording mode, not a device workaround. (M5)
+- Two panes start at 720 dp width: the folded Fold is narrower, the unfolded one is wider. Settings becomes a full pane in the wide layout. (M5)
+- Settings writes on every tap through the existing store; no Apply button, so a setting can't be forgotten. (M5)
