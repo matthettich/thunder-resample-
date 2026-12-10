@@ -30,3 +30,6 @@
 - Export names are made unique in the app (`name_2.wav`) by listing the picked folder, because the provider renames duplicates to "name.wav (1)" and the extension is no longer last. (10 Dec, emulator)
 - The export folder label is re-read from the tree's document URI on start: the tree URI itself has no display name, so older picks showed the document id `primary:Export`. (10 Dec)
 - A chopped set is named as a unit: if any name in the set is taken, every file gets the same `_2` marker (`_01_2`, `_02_2`, `_03_2`) instead of only the clashing one. (10 Dec, emulator)
+- The trigger counts only the frames the ring accepted, so a dropped block cannot shift later trigger hits in the file. (M6)
+- The trigger's open hit is closed only after the capture thread has joined: no lock on the audio path, and no hit closed twice. (M6)
+- If the capture thread will not stop within 1 s, the AudioRecord stays open and an error is shown; releasing it under a blocked read would throw on the audio thread. (M6)

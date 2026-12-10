@@ -61,6 +61,25 @@ The export path ran end to end in the emulator, with the real system folder pick
 - Not covered: a real SD card or Google Drive provider (the emulator has internal storage only), and Thunder Plus reading the files.
 - Screenshot: `docs/screenshots/wide-export-chops.png`.
 
+## M6 review: `capture/` and the audio thread (10 Dec)
+Checked `capture/CaptureEngine`, `CaptureService`, `CaptureState`, and the audio classes they drive (`RingBuffer`, `RetroBuffer`, `Trigger`, `Segmenter`, `WavWriter`), plus the permission and consent path in `MainActivity`, against PLAN.md §4.
+
+Already right, no change:
+- §4.1 and §4.3 order: RECORD_AUDIO and POST_NOTIFICATIONS are asked at runtime before the consent dialog; whole-screen consent on API 34+ (`createConfigForDefaultDisplay`); the single-use consent Intent goes straight to the service; `startForeground(..., MEDIA_PROJECTION)` runs before `getMediaProjection`; the callback's `onStop` is handled.
+- §4.5: 48 kHz stereo float, 16-bit fallback, buffer of `max(4 × min, 200 ms)`.
+- §4.6: dedicated thread at `THREAD_PRIORITY_URGENT_AUDIO`, `READ_BLOCKING`, preallocated buffers; the loop allocates, locks, logs and writes nothing.
+- §4.7: header patched every 2 s and on close; RIFF word pad handled.
+
+Fixed in this review:
+1. **Trigger marks drifted after a disk overrun.** The trigger counted every frame read, but the ring drops frames when the disk falls behind, so the file was shorter and every later hit was cut at the wrong place. The trigger now counts only the frames that reached the ring.
+2. **Trigger close raced the capture thread.** `stop()` closed the open hit before joining that thread. It now closes it after the join, so a hit can't be closed twice or read while it is written.
+3. **The audio record could be released under a blocked read.** After a 1 s join timeout `stop()` released it anyway, which throws on the capture thread. It now keeps the device open and reports an error; the read loop also catches read exceptions and reports them.
+4. **A dead stream spun the audio thread at full speed.** `READ_BLOCKING` returning 0 forever is now detected after about 1 s and reported as "No audio arrived from the capture stream".
+5. **A second START left the UI on STARTING.** It now returns to RECORDING.
+6. **Revoking screen sharing was silent.** The status-bar chip stop now says the take was saved.
+
+Checked with `./gradlew testDebugUnitTest assembleDebug`. Not verified on hardware: every fix is inside the audio thread or the projection callback, which an emulator cannot drive. The device test that covers them: record, let the disk fall behind or stop from the status-bar chip, and check that the takes are still right.
+
 ## Next
 - Claude: M6 full diff review, audio-thread audit, fixes, signed release build, updated checklist.
 - Process note: this session had no GitHub credentials, so the four milestone branches were merged into `main` with merge commits instead of PR pages. Branch names: `m2-recorder`, `m3-editor`, `m4-export`, `m5-polish`.

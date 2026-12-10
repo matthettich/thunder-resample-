@@ -34,6 +34,8 @@ class CaptureEngine(
         const val CHANNELS = 2
         private const val BLOCK_FRAMES = 480 // 10 ms
         private const val HEADER_EVERY_MS = 2000L
+        /** ~1 s of empty reads means the stream is dead, not just slow to start. */
+        private const val MAX_EMPTY_READS = 100
     }
 
     @Volatile var peakL = 0f
@@ -83,16 +85,26 @@ class CaptureEngine(
 
     fun stop() {
         if (!running && record == null) return
-        // Ends an open trigger hit; safe to call twice (close() clears its own flag).
-        trigger?.close()
         running = false
-        try { record?.stop() } catch (_: IllegalStateException) { }
-        captureThread?.join(1000)
-        writerThread?.join(3000)
-        record?.release()
+        val rec = record
         record = null
+        // Unblocks the capture thread's read(READ_BLOCKING).
+        try { rec?.stop() } catch (_: IllegalStateException) { }
+        val capture = captureThread
         captureThread = null
+        capture?.join(1000)
+        // The capture thread owns the trigger marks. Close an open hit only after that
+        // thread has stopped, or a hit could be closed twice or read half-written.
+        trigger?.close()
+        val writer = writerThread
         writerThread = null
+        writer?.join(3000)
+        if (capture?.isAlive == true) {
+            // Releasing the record under a blocked read throws on the capture thread.
+            error = "Capture thread didn't stop; the audio device was left open"
+        } else {
+            rec?.release()
+        }
     }
 
     @SuppressLint("MissingPermission") // RECORD_AUDIO is granted before the service starts.
@@ -125,19 +137,38 @@ class CaptureEngine(
         val samples = BLOCK_FRAMES * CHANNELS
         val fbuf = FloatArray(samples)
         val sbuf = if (usingFloat) null else ShortArray(samples)
+        var emptyReads = 0
         while (running) {
-            val n = if (sbuf == null) {
-                rec.read(fbuf, 0, samples, AudioRecord.READ_BLOCKING)
-            } else {
-                val r = rec.read(sbuf, 0, samples, AudioRecord.READ_BLOCKING)
-                for (i in 0 until maxOf(r, 0)) fbuf[i] = sbuf[i] / 32768f
-                r
+            // The catch only runs on failure, so the loop itself still allocates nothing.
+            val n = try {
+                if (sbuf == null) {
+                    rec.read(fbuf, 0, samples, AudioRecord.READ_BLOCKING)
+                } else {
+                    rec.read(sbuf, 0, samples, AudioRecord.READ_BLOCKING)
+                }
+            } catch (e: Exception) {
+                // A stopped or released record throws here; report it instead of dying
+                // with an uncaught exception on the audio thread.
+                if (running) error = "AudioRecord read failed: ${e.message}"
+                break
             }
             if (n < 0) {
                 if (running) error = "AudioRecord read error $n"
                 break
             }
-            if (n == 0) continue
+            if (n == 0) {
+                // READ_BLOCKING should not return 0; a stream stuck like this would spin
+                // at full speed on the urgent-audio thread.
+                if (++emptyReads > MAX_EMPTY_READS) {
+                    if (running) error = "No audio arrived from the capture stream"
+                    break
+                }
+                continue
+            }
+            emptyReads = 0
+            if (sbuf != null) {
+                for (i in 0 until n) fbuf[i] = sbuf[i] / 32768f
+            }
             var pl = 0f
             var pr = 0f
             var i = 0
@@ -155,8 +186,12 @@ class CaptureEngine(
             val frames = n / CHANNELS
             silentFrames = if (pl == 0f && pr == 0f) silentFrames + frames else 0
             retro.write(fbuf, 0, n)
-            if (ring.write(fbuf, 0, n) < n) overruns++
-            trigger?.process(m, frames)
+            // The writer drops a block when the disk falls behind. The file then has a
+            // hole, so the trigger counts only frames that reached the ring; otherwise
+            // every later hit would be cut at the wrong place. A block of 0 is ignored.
+            val taken = ring.write(fbuf, 0, n)
+            if (taken < n) overruns++
+            trigger?.process(m, taken / CHANNELS)
             framesCaptured += frames
         }
     }

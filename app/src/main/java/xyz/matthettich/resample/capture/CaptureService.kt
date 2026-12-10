@@ -113,7 +113,7 @@ class CaptureService : Service() {
     private val projectionCallback = object : MediaProjection.Callback() {
         // The user stopped sharing from the status-bar chip, or the system revoked it.
         override fun onStop() {
-            handler.post { finish(null) }
+            handler.post { finish(null, note = "Screen sharing stopped. The take was saved.") }
         }
     }
 
@@ -161,7 +161,11 @@ class CaptureService : Service() {
     }
 
     private fun begin(intent: Intent) {
-        if (engine != null) return
+        if (engine != null) {
+            // A second START while recording must not leave the UI on STARTING.
+            _state.value = _state.value.copy(status = CaptureStatus.RECORDING, message = null)
+            return
+        }
         // 1) Become a foreground service of type mediaProjection first…
         ServiceCompat.startForeground(
             this,
@@ -281,20 +285,23 @@ class CaptureService : Service() {
     }
 
     /** Stops cleanly; the WAV is closed (header patched) before the state flips to IDLE. */
-    private fun finish(error: String?) {
+    private fun finish(error: String?, note: String? = null) {
         val file = takeFile
-        val trigger = engine?.trigger
+        val stopped = engine
+        val trigger = stopped?.trigger
         // engine.stop() joins the writer, so the file and the trigger marks are final here.
         teardown()
+        // A failure inside stop() (a stuck capture thread) reaches the UI only this way.
+        val failure = error ?: stopped?.error
         _state.value = _state.value.copy(
-            status = if (error == null) CaptureStatus.IDLE else CaptureStatus.ERROR,
+            status = if (failure == null) CaptureStatus.IDLE else CaptureStatus.ERROR,
             meterL = 0f,
             meterR = 0f,
             triggerActive = false,
             lastTake = file ?: _state.value.lastTake,
-            message = error,
+            message = failure ?: note,
         )
-        if (error == null && trigger != null && file != null && trigger.count > 0) {
+        if (failure == null && trigger != null && file != null && trigger.count > 0) {
             splitTrigger(file, trigger)
         }
     }
