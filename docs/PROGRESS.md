@@ -78,7 +78,14 @@ Fixed in this review:
 5. **A second START left the UI on STARTING.** It now returns to RECORDING.
 6. **Revoking screen sharing was silent.** The status-bar chip stop now says the take was saved.
 
-Checked with `./gradlew testDebugUnitTest assembleDebug`. Not verified on hardware: every fix is inside the audio thread or the projection callback, which an emulator cannot drive. The device test that covers them: record, let the disk fall behind or stop from the status-bar chip, and check that the takes are still right.
+### Storage guard (10 Dec)
+- **REC refuses to start under 200 MB free.** The check runs before the permissions and the consent dialog, so the user sees the reason instead of a take that breaks mid-write. 200 MB is about nine minutes of stereo float, plus room for the system.
+- **The takes list shows size.** Each row shows the duration and the file size, and the list header shows the total, so it is clear what fills the disk.
+- The sizing maths (`data/Storage`) is unit-tested on the JVM: bytes per minute, whole minutes that fit, readable sizes, and the refusal boundary (just under and exactly at the reserve).
+- Not covered: the check runs at REC only. GRAB during a session, or a session that starts with 200 MB free and runs past nine minutes, can still fill the disk.
+- Checked in the emulator at 360 dp and at 1280 dp (two panes): the size line stays on one line, and the list total fits. At 360 dp a take name now wraps to a second line, because one line hid the end of every name and the three takes looked the same. Screenshots: `docs/screenshots/narrow360-takes.png`, `docs/screenshots/wide-takes.png`.
+
+Checked with `./gradlew testDebugUnitTest assembleDebug`. The storage check and the size line can be tried on any device: with the disk nearly full, REC must refuse and say how much is free. Not verified on hardware: every audio fix is inside the audio thread or the projection callback, which an emulator cannot drive. The device test that covers them: record, let the disk fall behind or stop from the status-bar chip, and check that the takes are still right.
 
 ## Next
 - Claude: M6 full diff review, audio-thread audit, fixes, signed release build, updated checklist.

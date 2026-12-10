@@ -67,6 +67,7 @@ import xyz.matthettich.resample.capture.CaptureState
 import xyz.matthettich.resample.capture.CaptureStatus
 import xyz.matthettich.resample.data.Settings
 import xyz.matthettich.resample.data.SettingsStore
+import xyz.matthettich.resample.data.Storage
 import xyz.matthettich.resample.export.Exporter
 import xyz.matthettich.resample.ui.EditorActions
 import xyz.matthettich.resample.ui.EditorScreen
@@ -399,6 +400,13 @@ class MainActivity : ComponentActivity() {
     private fun startCapture() {
         player.stop()
         playing = null
+        // A full disk stops the writer mid-take, so check before the permissions and the
+        // consent dialog: the user then sees why, not a take that breaks.
+        val takesDir = CaptureService.takesDir(this)
+        Storage.refusal(takesDir.usableSpace)?.let { why ->
+            CaptureService.reportError(why)
+            return
+        }
         val needed = buildList {
             add(Manifest.permission.RECORD_AUDIO)
             if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
@@ -424,7 +432,9 @@ class MainActivity : ComponentActivity() {
             .listFiles { f -> f.extension == "wav" }
             .orEmpty()
             .sortedByDescending { it.name }
-            .map { f -> TakeItem(f, runCatching { WavReader.info(f).durationMs }.getOrDefault(0L)) }
+            .map { f ->
+                TakeItem(f, runCatching { WavReader.info(f).durationMs }.getOrDefault(0L), f.length())
+            }
     }
 
     private fun select(f: File) {

@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import xyz.matthettich.resample.audio.Levels
@@ -28,9 +29,10 @@ import xyz.matthettich.resample.audio.Waveform
 import xyz.matthettich.resample.capture.CaptureOptions
 import xyz.matthettich.resample.capture.CaptureState
 import xyz.matthettich.resample.capture.CaptureStatus
+import xyz.matthettich.resample.data.Storage
 import java.io.File
 
-data class TakeItem(val file: File, val durationMs: Long)
+data class TakeItem(val file: File, val durationMs: Long, val sizeBytes: Long)
 
 @Composable
 fun RecorderScreen(
@@ -185,7 +187,7 @@ fun RecorderScreen(
         SectionLabel("Takes")
         if (takes.isNotEmpty()) {
             Text(
-                "${takes.size} take(s) · tap one to view",
+                "${takes.size} take(s) · ${Storage.size(takes.sumOf { it.sizeBytes })} · tap to view",
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(bottom = 6.dp),
             )
@@ -222,8 +224,17 @@ private fun TakeRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            Text(t.file.nameWithoutExtension, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
-            Text(formatTime(t.durationMs), style = MaterialTheme.typography.bodySmall)
+            Text(
+                t.file.nameWithoutExtension,
+                style = MaterialTheme.typography.bodyMedium,
+                // At 360 dp one line hides the end of every name, so takes look identical.
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                "${formatTime(t.durationMs)} · ${Storage.size(t.sizeBytes)}",
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
         SkinButton(
             if (isPlaying) "■" else "▶",

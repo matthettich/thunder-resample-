@@ -33,3 +33,5 @@
 - The trigger counts only the frames the ring accepted, so a dropped block cannot shift later trigger hits in the file. (M6)
 - The trigger's open hit is closed only after the capture thread has joined: no lock on the audio path, and no hit closed twice. (M6)
 - If the capture thread will not stop within 1 s, the AudioRecord stays open and an error is shown; releasing it under a blocked read would throw on the audio thread. (M6)
+- REC is refused under 200 MB free (about nine minutes of stereo float), checked before the consent dialog; the takes list shows each take's size and the total. (M6)
+- A take name in the list may use two lines, then an ellipsis: at 360 dp one line hid the end of every name, so three takes looked identical. (10 Dec, emulator)
