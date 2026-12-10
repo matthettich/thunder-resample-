@@ -18,5 +18,5 @@
 ## Blockers / ESCALATE
 Resolved: capture path works (tone self-test). Open questions for Matt, not blockers:
 - Which synth apps record silent? Try each app's audio settings (turn off low-latency / exclusive / AAudio, or pick OpenSL / compatibility mode) and a YouTube video as a control.
-- Is MIRROR needed? Retest the tone with MIRROR off; if it's silent, make MIRROR the default in M2.
+- MIRROR is not needed on the Fold 8 (tone records with it off). Keep it off by default; it can move into Settings in M5.
 - Keep the TONE button (move it into Settings in M5).
