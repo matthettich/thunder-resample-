@@ -51,7 +51,6 @@ fun RecorderScreen(
     onEdit: (File) -> Unit,
     options: CaptureOptions,
     onOptions: (CaptureOptions) -> Unit,
-    onTone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val recording = state.status == CaptureStatus.RECORDING
@@ -126,40 +125,23 @@ fun RecorderScreen(
                 onClick = onGrab,
             )
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val idle = !recording && state.status != CaptureStatus.STARTING
-                SkinButton(
-                    "Trigger",
-                    Modifier.weight(1f),
-                    fill = if (options.triggerMode) Skin.green else Skin.panel,
-                    textColor = if (options.triggerMode) Skin.on else Skin.ink,
-                    enabled = idle,
-                ) { onOptions(options.copy(triggerMode = !options.triggerMode)) }
-                SkinButton(
-                    "16-bit",
-                    Modifier.weight(1f),
-                    fill = if (options.force16Bit) Skin.green else Skin.panel,
-                    textColor = if (options.force16Bit) Skin.on else Skin.ink,
-                    enabled = idle,
-                ) { onOptions(options.copy(force16Bit = !options.force16Bit)) }
-                SkinButton(
-                    "Mirror",
-                    Modifier.weight(1f),
-                    fill = if (options.mirrorDisplay) Skin.green else Skin.panel,
-                    textColor = if (options.mirrorDisplay) Skin.on else Skin.ink,
-                    enabled = idle,
-                ) { onOptions(options.copy(mirrorDisplay = !options.mirrorDisplay)) }
-            }
-            Spacer(Modifier.height(8.dp))
-            SkinButton("Tone (self-test)", Modifier.fillMaxWidth(), onClick = onTone)
+            // TONE, 16-BIT and MIRROR now live in SETTINGS; only the recording mode stays here.
+            val idle = !recording && state.status != CaptureStatus.STARTING
+            SkinButton(
+                if (options.triggerMode) "Trigger on" else "Trigger off",
+                Modifier.fillMaxWidth(),
+                fill = if (options.triggerMode) Skin.green else Skin.panel,
+                textColor = if (options.triggerMode) Skin.on else Skin.ink,
+                enabled = idle,
+            ) { onOptions(options.copy(triggerMode = !options.triggerMode)) }
             if (recording) {
                 Hint(state.formatInfo)
                 Hint(state.debugInfo)
             }
             if (state.triggerMode && recording) {
                 Hint(
-                    "Trigger −50 dBFS, stops after 1.5 s of silence. Each hit becomes its own take " +
-                        "when you stop. ${state.triggerHits} hit(s) so far."
+                    "Trigger armed. Each hit becomes its own take when you stop. " +
+                        "${state.triggerHits} hit(s) so far. Threshold and hold time are in SETTINGS."
                 )
             }
             if (recording && state.silentMs > 3000) {
