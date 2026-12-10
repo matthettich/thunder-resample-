@@ -10,7 +10,7 @@
 - M4 export: **merged to main**.
 - M5 polish + Fold: **merged to main** (Settings screen, two-pane layout).
 - Layout fixes from the emulator pass: merged to main.
-- Export through the SAF picker (24-bit and MONO) checked in an emulator: fixed a name clash and a folder label.
+- Export through the SAF picker (24-bit, MONO, 32F, chopped set) checked in an emulator: fixed a name clash and a folder label.
 - Next: M6 review, audio-thread audit, signed release build (Claude).
 
 CI on `main` is green and the rolling `test-build` release carries the merged APK.
@@ -50,8 +50,16 @@ The export path ran end to end in the emulator, with the real system folder pick
 - The exported mono file also loads back into the app's own editor (2.600 s, 124 800 frames, peak −9.6 dBFS).
 - No crash and no FATAL EXCEPTION in logcat during pick, export or reload.
 - Two bugs found and fixed: a second export to the same folder was renamed by the provider to `name.wav (1)`, which loses the extension — the app now picks `name_2.wav` itself; and the folder label showed the document id (`primary:Export`) instead of `Export`.
-- Not covered: a real SD card or Google Drive provider (the emulator has internal storage only), and Thunder Plus reading the file.
 - Screenshot: `docs/screenshots/wide-export-mono.png`.
+
+### 32-bit float and chopped sets (same day)
+- 32F export: `take_20261210_120000_01.wav`, 998 458 bytes, IEEE float (tag 3), stereo, 48 000 Hz, 124 800 frames. Chunks are `fmt ` (18), `fact` (4), `data`. The samples are bit-identical to the source take.
+- Chopped set: **BY SILENCE** found 3 chops (0.000–0.620, 0.980–1.620, 1.980–2.600 s). **EXPORT 3 CHOP(S)** at 24-bit wrote three files of 178 604, 184 364 and 178 604 bytes. Each is a valid 24-bit stereo WAV, and each matches the source at its own offset to within one 24-bit step.
+- Both the 32F file and a chop load back into the app: 2.600 s / 124 800 frames and 0.620 s / 29 760 frames, peaks as expected, waveform drawn, IN/OUT at 0.620 s.
+- No crash and no FATAL EXCEPTION in logcat.
+- Known quirk, not fixed: the chops use `{n}` = chop number, so if the whole take was exported first, chop 1 gets the copy suffix (`take_..._01_2.wav`) while chops 2 and 3 do not. Every file still ends in `.wav` and the sort order holds.
+- Not covered: a real SD card or Google Drive provider (the emulator has internal storage only), and Thunder Plus reading the files.
+- Screenshot: `docs/screenshots/wide-export-chops.png`.
 
 ## Next
 - Claude: M6 full diff review, audio-thread audit, fixes, signed release build, updated checklist.
