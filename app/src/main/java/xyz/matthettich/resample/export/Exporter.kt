@@ -3,6 +3,7 @@ package xyz.matthettich.resample.export
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import xyz.matthettich.resample.audio.WavExport
 import java.io.File
 
 /**
@@ -13,13 +14,33 @@ object Exporter {
 
     /** Display name of a picked tree, for the UI; null if it can't be read. */
     fun folderName(context: Context, tree: Uri): String? = try {
+        // The tree URI itself has no name; its document URI does.
+        val doc = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
         context.contentResolver.query(
-            tree,
+            doc,
             arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
             null, null, null,
         )?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
     } catch (_: Exception) {
         null
+    }
+
+    /** Names already in the picked folder, so an export never lands on "name.wav (1)". */
+    private fun existingNames(context: Context, tree: Uri): Set<String> = try {
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(
+            tree, DocumentsContract.getTreeDocumentId(tree),
+        )
+        val out = HashSet<String>()
+        context.contentResolver.query(
+            children,
+            arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+            null, null, null,
+        )?.use { c ->
+            while (c.moveToNext()) c.getString(0)?.let { out.add(it) }
+        }
+        out
+    } catch (_: Exception) {
+        emptySet()
     }
 
     /**
@@ -31,18 +52,19 @@ object Exporter {
         val dir = File(context.cacheDir, "export").apply { mkdirs() }
         val tmp = File(dir, "export.wav")
         fill(tmp)
+        val name = WavExport.uniqueName(fileName, existingNames(context, tree))
         try {
             val resolver = context.contentResolver
             val parentId = DocumentsContract.getTreeDocumentId(tree)
             val parent = DocumentsContract.buildDocumentUriUsingTree(tree, parentId)
-            val doc = DocumentsContract.createDocument(resolver, parent, "audio/wav", fileName)
-                ?: throw IllegalStateException("Couldn't create $fileName in the folder")
+            val doc = DocumentsContract.createDocument(resolver, parent, "audio/wav", name)
+                ?: throw IllegalStateException("Couldn't create $name in the folder")
             val output = resolver.openOutputStream(doc)
-                ?: throw IllegalStateException("Couldn't write $fileName")
+                ?: throw IllegalStateException("Couldn't write $name")
             output.use { out -> tmp.inputStream().use { it.copyTo(out) } }
         } finally {
             tmp.delete()
         }
-        fileName
+        name
     }
 }

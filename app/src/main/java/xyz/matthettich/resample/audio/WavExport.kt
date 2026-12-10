@@ -46,4 +46,19 @@ object WavExport {
 
     fun dateStamp(date: Date = Date()): String =
         SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(date)
+
+    /**
+     * Adds `_2`, `_3` … before the extension until the name is free in the folder.
+     * Document providers otherwise rename duplicates to "name.wav (1)", which hides the
+     * extension and makes some sample browsers skip the file.
+     */
+    fun uniqueName(base: String, taken: Set<String>): String {
+        if (base !in taken) return base
+        val dot = base.lastIndexOf('.')
+        val stem = if (dot > 0) base.substring(0, dot) else base
+        val ext = if (dot > 0) base.substring(dot) else ""
+        var n = 2
+        while ("${stem}_$n$ext" in taken) n++
+        return "${stem}_$n$ext"
+    }
 }

@@ -159,6 +159,15 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         settingsStore = SettingsStore(this)
         settings = settingsStore.load()
+        // A folder picked before the display-name fix was stored as a document id ("primary:Export").
+        lifecycleScope.launch {
+            val uri = settings.exportTreeUri?.let { runCatching { Uri.parse(it) }.getOrNull() } ?: return@launch
+            val name = withContext(Dispatchers.IO) { Exporter.folderName(this@MainActivity, uri) }
+            if (name != null && name != settings.exportFolderName) {
+                settings = settings.copy(exportFolderName = name)
+                settingsStore.save(settings)
+            }
+        }
         refreshTakes()
         // Open on the newest take so it's always easy to find (and delete).
         takes.firstOrNull()?.let { select(it.file) }

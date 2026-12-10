@@ -87,6 +87,27 @@ class WavExportTest {
     }
 
     @Test
+    fun uniqueNameLeavesAFreeNameAlone() {
+        assertEquals("bass_01.wav", WavExport.uniqueName("bass_01.wav", emptySet()))
+        assertEquals("bass_01.wav", WavExport.uniqueName("bass_01.wav", setOf("other.wav")))
+    }
+
+    @Test
+    fun uniqueNameAddsACounterBeforeTheExtension() {
+        val taken = setOf("bass_01.wav")
+        assertEquals("bass_01_2.wav", WavExport.uniqueName("bass_01.wav", taken))
+        assertEquals(
+            "bass_01_3.wav",
+            WavExport.uniqueName("bass_01.wav", setOf("bass_01.wav", "bass_01_2.wav")),
+        )
+    }
+
+    @Test
+    fun uniqueNameKeepsDigitsInTheStem() {
+        assertEquals("take_20261210_120000_2.wav", WavExport.uniqueName("take_20261210_120000.wav", setOf("take_20261210_120000.wav")))
+    }
+
+    @Test
     fun dateStampIsStableForATime() {
         val stamp = WavExport.dateStamp(Date(0))
         assertEquals(15, stamp.length)

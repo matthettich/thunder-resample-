@@ -10,6 +10,7 @@
 - M4 export: **merged to main**.
 - M5 polish + Fold: **merged to main** (Settings screen, two-pane layout).
 - Layout fixes from the emulator pass: merged to main.
+- Export through the SAF picker (24-bit and MONO) checked in an emulator: fixed a name clash and a folder label.
 - Next: M6 review, audio-thread audit, signed release build (Claude).
 
 CI on `main` is green and the rolling `test-build` release carries the merged APK.
@@ -28,7 +29,7 @@ CI on `main` is green and the rolling `test-build` release carries the merged AP
 4. EDIT a take: tap the wave for IN/OUT, pinch to zoom, **TRIM**, **FADE IN 50**, **NORMALIZE**, play the selection.
 5. **BY SILENCE** on a riff with gaps; check the chop ranges.
 6. **DETECT NOTE** on a held bass note; is the note name right?
-7. Set the export folder to the Thunder Plus sample folder, export 24-bit, load it in Thunder Plus.
+7. Set the export folder to the Thunder Plus sample folder, export 24-bit, load it in Thunder Plus. (The 24-bit and MONO files are already proven valid in an emulator; this step tests Thunder Plus reading them.)
 8. SETTINGS: TONE self-test still records at about −12 dBFS.
 9. Force-stop the app mid-record, reopen: is the take listed and playable?
 
@@ -38,7 +39,19 @@ The merged build ran in an Android emulator before Matt's device test:
 - No launch crash and no FATAL EXCEPTION in logcat while switching screens, resizing the display and opening a take.
 - Screenshots: `docs/screenshots/`.
 - Three layout bugs found and fixed: the app title was drawn twice in the two-pane header, the wide header's button said "THUNDER+" instead of SETTINGS, and NORMALIZE wrapped onto two lines at 360 dp.
-- Not covered: capture itself (an emulator has no app playback to record), MediaProjection consent, SAF export, and the Fold's real panel sizes.
+- Not covered: capture itself (an emulator has no app playback to record), MediaProjection consent, and the Fold's real panel sizes.
+
+## Export check through the system folder picker (10 Dec, API 30 x86_64)
+The export path ran end to end in the emulator, with the real system folder picker:
+- Picked a new folder through the picker and granted access (the app asks for write access once and keeps it).
+- Exported the test take at 24-bit stereo and again with MONO: `take_20261210_120000_01.wav` (748 844 bytes) and `take_20261210_120000_01_2.wav` (374 444 bytes).
+- Both files open correctly outside the app: RIFF/WAVE, PCM (tag 1), 48 000 Hz, 24-bit, 124 800 frames (2.600 s), correct byte rate, block align and RIFF size.
+- MONO equals the average of the two channels to within half a 24-bit step.
+- The exported mono file also loads back into the app's own editor (2.600 s, 124 800 frames, peak −9.6 dBFS).
+- No crash and no FATAL EXCEPTION in logcat during pick, export or reload.
+- Two bugs found and fixed: a second export to the same folder was renamed by the provider to `name.wav (1)`, which loses the extension — the app now picks `name_2.wav` itself; and the folder label showed the document id (`primary:Export`) instead of `Export`.
+- Not covered: a real SD card or Google Drive provider (the emulator has internal storage only), and Thunder Plus reading the file.
+- Screenshot: `docs/screenshots/wide-export-mono.png`.
 
 ## Next
 - Claude: M6 full diff review, audio-thread audit, fixes, signed release build, updated checklist.

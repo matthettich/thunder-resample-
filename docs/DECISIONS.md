@@ -27,3 +27,5 @@
 - Settings writes on every tap through the existing store; no Apply button, so a setting can't be forgotten. (M5)
 - SkinButton uses 8 dp side padding so a long label such as NORMALIZE stays on one line at 360 dp. (M5)
 - In the two-pane layout the recorder pane drops its own title, because the shared header already shows it. (M5)
+- Export names are made unique in the app (`name_2.wav`) by listing the picked folder, because the provider renames duplicates to "name.wav (1)" and the extension is no longer last. (10 Dec, emulator)
+- The export folder label is re-read from the tree's document URI on start: the tree URI itself has no display name, so older picks showed the document id `primary:Export`. (10 Dec)
